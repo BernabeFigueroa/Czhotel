@@ -11,6 +11,8 @@ import { HandleTuyaStatusReportUseCase } from './application/use-cases/HandleTuy
 import { GenerateDailySummaryUseCase } from './application/use-cases/GenerateDailySummary';
 import { TuyaPulsarConsumer } from './infrastructure/iot/TuyaPulsarClient';
 import { DailySummaryJob } from './infrastructure/cron/DailySummaryJob';
+import { AutoSwitchOffJob } from './infrastructure/cron/AutoSwitchOffJob';
+import { TuyaDeviceClient } from './infrastructure/iot/TuyaDeviceClient';
 import { createHttpServer } from './infrastructure/http/server';
 
 async function bootstrap() {
@@ -52,6 +54,11 @@ async function bootstrap() {
   );
   tuyaConsumer.start();
 
+  const autoSwitchOffJob = new AutoSwitchOffJob(roomRepo, new TuyaDeviceClient(
+    env.TUYA_ACCESS_ID, env.TUYA_ACCESS_SECRET, env.TUYA_REGION,
+  ));
+  autoSwitchOffJob.start();
+
   // 5. Servidor HTTP (Express)
   const app = createHttpServer(roomRepo, shiftRepo, productRepo, sseManager, dailySummaryUseCase);
   app.listen(env.PORT, () => {
@@ -77,6 +84,7 @@ async function bootstrap() {
   const shutdown = async () => {
     console.log('\n🛑 Cerrando servicios con elegancia...');
     tuyaConsumer.stop();
+    autoSwitchOffJob.stop();
     await pool.end();
     process.exit(0);
   };
