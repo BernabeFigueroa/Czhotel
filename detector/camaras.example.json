@@ -1,0 +1,12 @@
+{
+  "intervalo_segundos": 2.5,
+  "dias_retencion": 15,
+  "camaras": [
+    {
+      "id": "A3",
+      "nombre": "HAB 1-4",
+      "habitaciones": [1, 2, 3, 4],
+      "url": "rtsp://{usuario}:{clave}@{host}:{puerto}/Streaming/Channels/301"
+    }
+  ]
+}
