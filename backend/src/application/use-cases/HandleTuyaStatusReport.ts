@@ -14,7 +14,8 @@ export class HandleTuyaStatusReportUseCase {
     private shiftRepo: IShiftRepository,
     private productRepo: IProductRepository,
     private notifier: INotificationService,
-    private sse: SSEBroadcaster
+    private sse: SSEBroadcaster,
+    private camaras?: { usaCamara(habitacionId: number): Promise<boolean> }
   ) {}
 
   async execute(tuyaDeviceId: string, switchValue: boolean, eventTimestampMs: number): Promise<void> {
@@ -23,6 +24,9 @@ export class HandleTuyaStatusReportUseCase {
       console.warn(`[TuyaIoT] Dispositivo no registrado en base de datos: ${tuyaDeviceId}`);
       return;
     }
+
+    // Si la cámara ya lleva el registro de esta habitación, el switch no registra.
+    if (await this.camaras?.usaCamara(room.id)) return;
 
     const eventDate = new Date(eventTimestampMs);
 

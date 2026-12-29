@@ -7,6 +7,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "tsx src/index.ts",
+    "camaras:instalar": "tsx src/infrastructure/db/migrateCamaras.ts",
+    "registro": "tsx src/infrastructure/db/registroHabitacion.ts",
     "test": "vitest run"
   },
   "dependencies": {

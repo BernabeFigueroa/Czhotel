@@ -14,7 +14,9 @@ export function createHttpServer(
   shiftRepo: IShiftRepository,
   productRepo: IProductRepository,
   sse: SSEManager,
-  summaryUseCase: GenerateDailySummaryUseCase
+  summaryUseCase: GenerateDailySummaryUseCase,
+  detector?: express.Router,
+  estela?: express.Router
 ) {
   const app = express();
   app.use(cors());
@@ -24,6 +26,9 @@ export function createHttpServer(
   app.get('/health', (req, res) => {
     res.status(200).json({ status: 'UP', timestamp: new Date().toISOString() });
   });
+
+  if (detector) app.use('/api/detector', detector);
+  if (estela) app.use('/api/estela', estela);
 
   // Habitaciones (incluye conteo de turnos del día para cada una de las 18 habitaciones)
   app.get('/api/rooms', async (req, res) => {

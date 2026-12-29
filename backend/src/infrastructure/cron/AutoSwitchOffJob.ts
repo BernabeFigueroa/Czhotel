@@ -10,6 +10,7 @@ export class AutoSwitchOffJob {
   constructor(
     private roomRepo: IRoomRepository,
     private devices: { switchOff(deviceId: string): Promise<void> },
+    private camaras?: { usaCamara(habitacionId: number): Promise<boolean> },
   ) {}
 
   start() {
@@ -33,6 +34,7 @@ export class AutoSwitchOffJob {
         if (room.estadoActual !== 'OCUPADA' || !room.turnoActualInicio || !room.tuyaDeviceId) continue;
         const elapsed = Date.now() - new Date(room.turnoActualInicio).getTime();
         if (!Number.isFinite(elapsed) || elapsed < MAX_OCCUPANCY_MS) continue;
+        if (await this.camaras?.usaCamara(room.id)) continue;
 
         // Re-read before sending, so an already replaced occupancy is skipped.
         const current = await this.roomRepo.findById(room.id);

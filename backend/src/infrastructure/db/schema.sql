@@ -50,8 +50,8 @@ CREATE INDEX IF NOT EXISTS idx_consumos_turno ON consumos(turno_id);
 -- Semilla oficial con los 18 relés Tuya reales
 INSERT INTO habitaciones (id, nombre, tuya_device_id, estado_actual, categoria, precio_base)
 VALUES 
-  (1, 'Habitación 1', 'ebe0b5aeb9b9e39ca6qzzj', 'LIBRE', 'Suite', 60000),
-  (2, 'Habitación 2', 'eba5791c242f2d8f0eyldp', 'LIBRE', 'Suite', 60000),
+  (1, 'Habitación 1', 'ebe0b5aeb9b9e39ca6qzzj', 'LIBRE', 'Suite', 70000),
+  (2, 'Habitación 2', 'eba5791c242f2d8f0eyldp', 'LIBRE', 'Suite', 70000),
   (3, 'Habitación 3', 'eb8aaa710219685a89ijfx', 'LIBRE', 'Especial', 35000),
   (4, 'Habitación 4', 'eba81db69978c13331t9ab', 'LIBRE', 'Especial', 35000),
   (5, 'Habitación 5', 'eb78869a1a965cc445jxa3', 'LIBRE', 'Premium', 40000),
@@ -64,7 +64,7 @@ VALUES
   (12, 'Habitación 12', 'eb44d31c8c249aa6bd7k18', 'LIBRE', 'Premium', 40000),
   (13, 'Habitación 13', 'ebcc893b7a30062a77ztaq', 'LIBRE', 'Especial', 35000),
   (14, 'Habitación 14', 'eb66ce5dfe9f547a2d8rmm', 'LIBRE', 'Especial', 35000),
-  (15, 'Habitación 15', 'eb851e85be1f0db4201yfc', 'LIBRE', 'Suite', 60000),
+  (15, 'Habitación 15', 'eb851e85be1f0db4201yfc', 'LIBRE', 'Suite', 70000),
   (16, 'Habitación 16', 'eb23e9773a0be01258aot2', 'LIBRE', 'Especial', 35000),
   (17, 'Habitación 17', 'eb044cf73f4fcc22aesrau', 'LIBRE', 'Premium', 40000),
   (18, 'Habitación 18', 'eb43117e7fdcb18899gtlg', 'LIBRE', 'Especial', 35000)
