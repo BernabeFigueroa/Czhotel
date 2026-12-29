@@ -4,6 +4,7 @@ import { StaffView } from './components/StaffView';
 import { EstelaView } from './components/EstelaView';
 import { ConsumptionModal } from './components/ConsumptionModal';
 import { PlanillaPapelView } from './components/PlanillaPapelView';
+import { CamarasView } from './components/CamarasView';
 
 export const App: React.FC = () => {
   const {
@@ -24,7 +25,7 @@ export const App: React.FC = () => {
   const [activeModalRoomId, setActiveModalRoomId] = useState<number | null>(null);
 
   // Vista activa: 'principal' (grilla habitual de habitaciones) o 'planilla' (planilla en papel por turnos)
-  const [activeView, setActiveView] = useState<'principal' | 'planilla'>('planilla');
+  const [activeView, setActiveView] = useState<'principal' | 'planilla' | 'camaras'>('planilla');
 
   const [isEstela, setIsEstela] = useState<boolean>(() => {
     const path = window.location.pathname.toLowerCase();
@@ -89,7 +90,14 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell min-h-screen">
-      {isEstela && activeView === 'planilla' ? (
+      {isEstela && activeView === 'camaras' ? (
+        <CamarasView
+          selectedDate={selectedDate}
+          todayDate={todayDate}
+          onSelectDate={setSelectedDate}
+          onSwitchToMainView={() => setActiveView('principal')}
+        />
+      ) : isEstela && activeView === 'planilla' ? (
         /* Vista Planilla en Papel por Turnos (Mañana, Tarde, Noche) */
         <PlanillaPapelView
           rooms={rooms}
@@ -100,6 +108,7 @@ export const App: React.FC = () => {
           todayDate={todayDate}
           onSelectDate={setSelectedDate}
           onSwitchToMainView={() => setActiveView('principal')}
+          onSwitchToCamaras={() => setActiveView('camaras')}
         />
       ) : (
         /* Vista Principal (por defecto) */
@@ -116,6 +125,7 @@ export const App: React.FC = () => {
                 onAdjustStock={adjustStock}
                 onAddProduct={addProduct}
                 onSwitchToPlanilla={() => setActiveView('planilla')}
+                onSwitchToCamaras={() => setActiveView('camaras')}
               />
             ) : (
               <StaffView

@@ -1416,3 +1416,26 @@ button {
   .planilla-wrapper[data-mobile-layout="horizontal"] .planilla-table-scroll:focus-visible { outline: 3px solid #2563eb; outline-offset: -3px; }
   .planilla-footer-settings .estela-font-toggle-btn, .view-estela .estela-planilla-link { min-height: 44px; }
 }
+
+/* Control por cámaras */
+.camaras-alerta, .camaras-bien { margin: 0 0 14px; padding: 14px 16px; border-radius: 10px; font-size: 1.1rem; font-weight: 700; }
+.camaras-alerta { background: #FBE6E2; border: 2px solid var(--ocupada2-bg); color: #7A2018; }
+.camaras-bien { background: #E6F2E4; border: 2px solid var(--libre2-bg); color: #1E3A22; }
+.camaras-resumen { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 18px 0; font-size: 1.15rem; color: var(--ink-soft); }
+.camaras-resumen strong { color: var(--ink); font-size: 1.8rem; font-weight: 800; }
+.camaras-filtro { margin-bottom: 16px; }
+.camaras-lista { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
+.camaras-item { min-width: 0; padding: 18px; border: 1px solid var(--paper-line); border-left: 8px solid var(--ink-soft); border-radius: 12px; background: #fff; color: var(--ink); }
+.camaras-item.tono-revisar { border-left-color: var(--brass); background: #FFF9E8; }
+.camaras-item.tono-bien { border-left-color: var(--libre2-bg); }
+.camaras-resultado { margin: 6px 0 10px; font-size: 1.15rem; font-weight: 800; }
+.camaras-item .estela-turn-time { margin-top: 6px; }
+.camaras-fotos { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.camaras-clave { display: grid; gap: 14px; max-width: 420px; margin: 32px 0; font-size: 1.2rem; font-weight: 700; }
+.camaras-clave input { width: 100%; font-size: 1.2rem; }
+.camaras-clave p { margin: 0; color: var(--ocupada2-bg); }
+.camaras-visor { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(20, 18, 14, .8); }
+.camaras-visor > div { display: grid; gap: 12px; justify-items: center; max-width: 100%; max-height: 100%; padding: 16px; border-radius: 12px; background: var(--paper); color: var(--ink); overflow: auto; }
+.camaras-visor h2 { margin: 0; font-size: 1.3rem; font-weight: 800; }
+.camaras-visor img { max-width: 100%; height: 62vh; object-fit: contain; }
+.camaras-subtitulo { font-size: 1.1rem; font-weight: 600; color: var(--ink-soft); }

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { RoomDTO, ProductDTO, ShiftDTO, RoomConsumptionDTO } from '../types';
 
 function getInitialCategoryAndPrice(id: number): { categoria: string; precioBase: number } {
-  if ([1, 2, 15].includes(id)) return { categoria: 'Suite', precioBase: 60000 };
+  if ([1, 2, 15].includes(id)) return { categoria: 'Suite', precioBase: 70000 };
   if ([5, 12, 17].includes(id)) return { categoria: 'Premium', precioBase: 40000 };
   return { categoria: 'Especial', precioBase: 35000 };
 }

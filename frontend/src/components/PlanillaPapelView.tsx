@@ -11,6 +11,7 @@ interface PlanillaPapelViewProps {
   todayDate: string;
   onSelectDate: (date: string) => void;
   onSwitchToMainView: () => void;
+  onSwitchToCamaras: () => void;
 }
 
 type TurnoType = 'MANANA' | 'TARDE' | 'NOCHE';
@@ -44,7 +45,7 @@ const TURNOS: TurnoDef[] = [
 ];
 
 function getCategoryAndPrice(id: number): { categoria: string; precioBase: number } {
-  if ([1, 2, 15].includes(id)) return { categoria: 'Suite', precioBase: 60000 };
+  if ([1, 2, 15].includes(id)) return { categoria: 'Suite', precioBase: 70000 };
   if ([5, 12, 17].includes(id)) return { categoria: 'Premium', precioBase: 40000 };
   return { categoria: 'Especial', precioBase: 35000 };
 }
@@ -197,6 +198,7 @@ export const PlanillaPapelView: React.FC<PlanillaPapelViewProps> = ({
   todayDate,
   onSelectDate,
   onSwitchToMainView,
+  onSwitchToCamaras,
 }) => {
   // Persistir la preferencia de tamaño de letra de la señora en localStorage
   const [fontSize, setFontSize] = useState<'normal' | 'grande'>(() => {
@@ -390,7 +392,13 @@ export const PlanillaPapelView: React.FC<PlanillaPapelViewProps> = ({
             </div>
           </div>
 
-
+          <button
+            type="button"
+            onClick={onSwitchToCamaras}
+            className="px-4 py-2.5 font-black rounded-xl text-base md:text-xl border-2 border-[#C9A227] text-[#F1ECE0] hover:bg-[#33302A]"
+          >
+            Control por cámaras
+          </button>
         </div>
       </header>
 

@@ -13,6 +13,7 @@ interface EstelaViewProps {
   onAdjustStock: (productId: number, delta: number) => void;
   onAddProduct: (nombre: string, precio: number, stock: number) => Promise<any>;
   onSwitchToPlanilla?: () => void;
+  onSwitchToCamaras?: () => void;
 }
 
 function formatHourMin(isoString: string): string {
@@ -87,7 +88,7 @@ function getYesterdayString(todayStr: string): string {
 }
 
 function calculateShiftTurns(shift: ShiftDTO): number {
-  if (shift.tipo === 'LIMPIEZA' || shift.duracionMinutos <= 15) return 0;
+  if (shift.tipo === 'LIMPIEZA') return 0;
   if (shift.duracionMinutos < 160) return 1;
   return 1 + Math.floor((shift.duracionMinutos - 160) / 120) + 1;
 }
@@ -111,6 +112,7 @@ export const EstelaView: React.FC<EstelaViewProps> = ({
   onAdjustStock,
   onAddProduct,
   onSwitchToPlanilla,
+  onSwitchToCamaras,
 }) => {
   const [activeTab, setActiveTab] = useState<'rooms' | 'stock'>('rooms');
 
@@ -223,6 +225,11 @@ export const EstelaView: React.FC<EstelaViewProps> = ({
               >
                 Gestión de stock
               </button>
+              {onSwitchToCamaras && (
+                <button type="button" className="estela-tab-btn" onClick={onSwitchToCamaras}>
+                  Control por cámaras
+                </button>
+              )}
             </nav>
 
             {activeTab === 'rooms' && (
