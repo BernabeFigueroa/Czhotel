@@ -66,6 +66,8 @@ export type DetectadaConFotos = Detectada & { vehiculo: string | null; fotos: Cu
 export interface DayControl {
   fecha: string;
   camaras: CameraStatus[];
+  /** Lo que vieron las cámaras, por hora de entrada. */
+  estadias: DetectadaConFotos[];
   comparaciones: Comparacion<DetectadaConFotos>[];
   /** Personas vistas en una cochera vacía, sin estadía que lo explique. */
   avisos: { habitacion: number; inicio: Date; fin: Date }[];

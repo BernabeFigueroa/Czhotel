@@ -127,16 +127,15 @@ cámara crea los turnos, el switch no registra y no se apaga sola a las 2 horas.
 Todo uso que detecta la cámara es un turno, también los de 15 minutos o menos.
 Para volver atrás: `npm run registro -- 5 switch`.
 
-## Control por cámaras
+## Registro de cámaras
 
 En el servidor, definir `ESTELA_CLAVE` (10 caracteres o más). Sin ella la sección
 queda desactivada. Se entra desde la página de Estela, y la sesión dura 30 días;
 cambiar la clave cierra todas las sesiones.
 
-Compara cada estadía con lo que registró el switch, con 15 minutos de tolerancia.
-Las diferencias figuran siempre como "a revisar". Lo que pasó mientras la cámara
-no tenía imagen no se cuenta como diferencia. El día va de 07:00 a 07:00, como en
-la planilla.
+Es un registro propio, con el formato de la planilla: habitación, entrada, salida,
+vehículo, fotos y total según la tarifa. No se compara con el switch ni con lo que
+carga recepción. El día va de 07:00 a 07:00 y se divide en mañana, tarde y noche.
 
 ## Imágenes
 

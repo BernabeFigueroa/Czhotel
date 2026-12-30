@@ -227,7 +227,7 @@ export const EstelaView: React.FC<EstelaViewProps> = ({
               </button>
               {onSwitchToCamaras && (
                 <button type="button" className="estela-tab-btn" onClick={onSwitchToCamaras}>
-                  Control por cámaras
+                  Registro de cámaras
                 </button>
               )}
             </nav>

@@ -305,6 +305,9 @@ describe.skipIf(!esLocal)('Registro por cámaras', () => {
       [5, 'sin_imagen', 0], [5, 'registrada_sin_detectar', 0], [6, 'detectada_sin_registrar', 35000], [5, 'coincide', 0],
     ]);
     expect(dia.avisos).toHaveLength(1);
+    expect(dia.estadias.map((e: any) => [e.habitacion, e.inicio, e.precioBase])).toEqual([
+      [5, hora(60), 40000], [6, hora(300), 35000], // la que empezó después de las 07:00 es del día siguiente
+    ]);
     expect(dia.camaras).toMatchObject([{ id: 'A', estado: 'sin_imagen', llevaRegistroDe: [] }]);
   });
 

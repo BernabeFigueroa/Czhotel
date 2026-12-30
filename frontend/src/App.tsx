@@ -92,6 +92,8 @@ export const App: React.FC = () => {
     <div className="app-shell min-h-screen">
       {isEstela && activeView === 'camaras' ? (
         <CamarasView
+          rooms={rooms}
+          onSwitchToPlanilla={() => setActiveView('planilla')}
           selectedDate={selectedDate}
           todayDate={todayDate}
           onSelectDate={setSelectedDate}

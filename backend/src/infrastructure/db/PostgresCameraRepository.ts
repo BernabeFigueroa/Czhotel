@@ -156,6 +156,8 @@ export class PostgresCameraRepository implements ICameraRepository {
         const ultima = estado === 'sin_conexion' ? l.recibido : l.ultima_imagen;
         return { id: l.camara, habitaciones: l.habitaciones, estado, desde: estado === 'funciona' ? null : ultima, llevaRegistroDe: l.registro };
       }),
+      estadias: detectadas.filter((e) => e.inicio >= desde && e.inicio < hasta)
+        .sort((a, b) => a.inicio.getTime() - b.inicio.getTime()),
       comparaciones: compararRegistros(detectadas, registradas, tuvoImagen, ahora)
         .filter((c) => c.inicio >= desde && c.inicio < hasta),
       avisos: avisos.rows,

@@ -397,7 +397,7 @@ export const PlanillaPapelView: React.FC<PlanillaPapelViewProps> = ({
             onClick={onSwitchToCamaras}
             className="px-4 py-2.5 font-black rounded-xl text-base md:text-xl border-2 border-[#C9A227] text-[#F1ECE0] hover:bg-[#33302A]"
           >
-            Control por cámaras
+            Registro de cámaras
           </button>
         </div>
       </header>
