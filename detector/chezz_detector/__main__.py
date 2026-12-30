@@ -268,6 +268,7 @@ def vigilar(cfg: Config, camaras: list[Camara], video: Path | None, inicio: date
     base = cfg.datos / "detector.db"
     tablero = Tablero({c.id: tuple(todas[c.id]) for c in camaras})
     with archivos.uso_exclusivo(cfg.datos / "vigilar.lock"):
+        Almacen(base).cerrar()  # la crea una sola vez: si los hilos la crean juntos, se bloquean
         envio = None
         if sistema:
             destino = Sistema(*sistema)

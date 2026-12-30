@@ -71,7 +71,7 @@ Muestra cada cambio de estado:
 | Auto o moto adentro | ocupada |
 | Cortina alta, sin vehículo | libre |
 | Cortina alta, sin vehículo, con una persona | revisar |
-| Cortina entre un cuarto y la mitad, sin vehículo | desconocido |
+| Cortina entre un tercio y la mitad, sin vehículo | desconocido |
 | No se distingue la cortina ni un vehículo | desconocido |
 
 Licencias: el código de YOLOX es Apache 2.0. El modelo se publica en el mismo

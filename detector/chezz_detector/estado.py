@@ -19,7 +19,7 @@ from .fuentes import Imagen
 from .objetos import Objeto
 
 TAPADO_OCUPADA = 0.50  # la mitad o más: ocupada, aunque no se vea ningún vehículo
-TAPADO_ALTA = 0.25     # menos de un cuarto: cortina alta
+TAPADO_ALTA = 0.33     # menos de un tercio: cortina alta (enrolladas llegan a tapar 0,25)
 # Es bajo porque se exige repetición: ver VISTAS_MINIMAS.
 CONFIANZA_VEHICULO = 0.12
 CONFIANZA_PERSONA = 0.40
