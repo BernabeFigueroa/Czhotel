@@ -1,0 +1,5 @@
+Doble clic en 1-INSTALAR.cmd y aceptar el permiso.
+Tiene que terminar en: FUNCIONA: 6 de 6 camaras conectadas.
+
+Las cocheras ya vienen marcadas. 2-MARCAR.cmd es solo para cuando se mueve una camara.
+Despues se actualiza solo todos los dias a las 9.
