@@ -137,6 +137,29 @@ Es un registro propio, con el formato de la planilla: habitación, entrada, sali
 vehículo, fotos y total según la tarifa. No se compara con el switch ni con lo que
 carga recepción. El día va de 07:00 a 07:00 y se divide en mañana, tarde y noche.
 
+## Contador de las barreras
+
+Las cámaras de las barreras van en `camaras.json` sin `habitaciones`, con el id `ENTRADA` o `SALIDA`:
+
+```json
+{ "id": "ENTRADA", "nombre": "Entrada",
+  "url": "rtsp://{usuario}:{clave}@{host}:{puerto}/Streaming/Channels/1802" }
+```
+
+`marcar --camara ENTRADA` pide dos clics: por dónde aparece el vehículo y hacia dónde va.
+Se cuenta al pasar la mitad de ese recorrido, y los que van en sentido contrario no.
+Si se mueve la cámara hay que volver a marcarlo. Queda en `barreras.json`. Solo se guardan la hora y si es auto o moto.
+`vigilar --camara ENTRADA --video archivo.mp4` permite probarlo con un video.
+
+El sistema junta cada vehículo con una habitación que se ocupó hasta 15 minutos después;
+lo que queda sin pareja figura "a revisar". De la salida solo muestra cuántos salieron. Requiere la tabla `camara_pasos` de `camaras.sql`.
+
+## Arranque automático
+
+`instalador/1-INSTALAR.cmd` copia el programa y crea la tarea de Windows `ChezDetector`: arranca al
+prender la PC, sin ventana, y se levanta sola si se cae. `2-MARCAR.cmd` pasa por todas las cámaras
+para volver a marcarlas y reinicia el detector.
+
 ## Imágenes
 
 Con las cocheras marcadas, lo que queda afuera se guarda en negro. Antes de

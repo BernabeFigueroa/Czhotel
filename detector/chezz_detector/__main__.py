@@ -6,6 +6,7 @@ import logging
 import re
 import shutil
 import socket
+import sqlite3
 import sys
 import threading
 import time
@@ -107,6 +108,8 @@ def _borrar_vencidas(cfg: Config) -> None:
 
 
 def capturar(cfg: Config, camaras: list[Camara], video: Path | None, segundos: float | None) -> int:
+    if any(c.es_barrera for c in camaras):
+        raise ErrorConfig("Las cámaras de las barreras solo cuentan vehículos: no guardan imágenes")
     detener = threading.Event()
     if video:
         _borrar_vencidas(cfg)
@@ -152,9 +155,9 @@ def _en_hilos(cfg: Config, camaras: list[Camara], tarea: Callable[[Camara], None
 
 
 def marcar(cfg: Config, camara: Camara, video: Path | None, imagen: Path | None, desde: float) -> int:
-    from .marcador import marcar as abrir_ventana
+    from .entrada import cargar_recorridos, guardar_recorrido
+    from .marcador import marcar as abrir_ventana, marcar_recorrido
 
-    existentes = cocheras.cargar(cfg.archivo_cocheras).get(camara.id, {})
     if imagen:
         pixeles = archivos.leer_imagen(imagen)
     elif video:
@@ -171,12 +174,33 @@ def marcar(cfg: Config, camara: Camara, video: Path | None, imagen: Path | None,
         if not ok or pixeles is None:
             raise ErrorFuente("La cámara no entregó imagen. Usá el comando 'probar'.")
 
+    if camara.es_barrera:
+        recorrido = marcar_recorrido(pixeles, cargar_recorridos(cfg.archivo_barreras).get(camara.id), camara.nombre)
+        if recorrido is None:
+            print(f"{camara.nombre}: no se cambió nada.")
+            return 1
+        guardar_recorrido(cfg.archivo_barreras, camara.id, recorrido)
+        print(f"{camara.nombre}: guardado")
+        return 0
+
+    existentes = cocheras.cargar(cfg.archivo_cocheras).get(camara.id, {})
     marcadas = abrir_ventana(pixeles, camara.habitaciones, existentes)
     if marcadas is None:
         print("Cancelado: no se guardó ningún cambio.")
         return 1
     cocheras.guardar(cfg.archivo_cocheras, camara.id, marcadas)
     print(f"Guardado en {cfg.archivo_cocheras}")
+    return 0
+
+
+def marcar_todas(cfg: Config) -> int:
+    """Una cámara atrás de otra. Con ESC queda como estaba y sigue con la próxima."""
+    for camara in cfg.camaras:
+        print(f"\n{camara.nombre}: abriendo la imagen...")
+        try:
+            marcar(cfg, camara, None, None, 0)
+        except ErrorFuente as error:
+            print(f"{camara.nombre}: {error}")
     return 0
 
 
@@ -233,18 +257,28 @@ def _describir(cambio: Estadia | Aviso) -> str:
 
 def vigilar(cfg: Config, camaras: list[Camara], video: Path | None, inicio: datetime | None) -> int:
     """Registra estadías en la base local. Con un video usa una base temporal y no guarda nada."""
+    from .entrada import INTERVALO_SEGUNDOS, Contador, Paso, cargar_recorridos
     from .estado import Analizador
     from .objetos import DetectorObjetos
 
     todas = cocheras.cargar(cfg.archivo_cocheras)
+    recorridos = cargar_recorridos(cfg.archivo_barreras)
     for camara in camaras:
-        if not todas.get(camara.id):
+        if not camara.es_barrera and not todas.get(camara.id):
             raise ErrorConfig(f"La cámara {camara.id} no tiene cocheras marcadas")
+    # Una barrera sin marcar no debe frenar el registro de las habitaciones.
+    for camara in [c for c in camaras if c.es_barrera and c.id not in recorridos]:
+        log.warning("%s: sin recorrido marcado, no cuenta vehículos. Usá el comando 'marcar'.", camara.nombre)
+    camaras = [c for c in camaras if not c.es_barrera or c.id in recorridos]
+    if not camaras:
+        raise ErrorConfig("No hay ninguna cámara lista para vigilar")
     detector = DetectorObjetos(cfg.datos / "modelos" / "yolox_s.onnx")
     detener = threading.Event()
 
     def seguir(camara: Camara, imagenes: Iterator[Imagen], base: Path | str, fotos: Path | None,
                tablero: Tablero | None = None) -> None:
+        if camara.es_barrera:
+            return contar(camara, imagenes, base, tablero)
         marcadas = todas[camara.id]
         almacen = Almacen(base)
         try:
@@ -259,26 +293,52 @@ def vigilar(cfg: Config, camaras: list[Camara], video: Path | None, inicio: date
         finally:
             almacen.cerrar()
 
+    def contar(camara: Camara, imagenes: Iterator[Imagen], base: Path | str, tablero: Tablero | None) -> None:
+        almacen = Almacen(base)
+        contador = Contador(camara.id, recorridos[camara.id], detector)
+        sin_guardar: list[Paso] = []
+        try:
+            for imagen in imagenes:
+                pasos = contador.procesar(imagen)
+                sin_guardar += pasos
+                for paso in pasos:
+                    log.info("%s: pasó %s, %s", camara.nombre, paso.vehiculo, _hora(paso.momento))
+                try:
+                    while sin_guardar:
+                        almacen.guardar_paso(sin_guardar[0])
+                        del sin_guardar[0]
+                except sqlite3.Error as error:
+                    log.error("%s: no se pudo guardar, se reintenta: %s", camara.nombre, error)
+                if tablero:
+                    with tablero.candado:
+                        tablero.anotar_imagen(camara.id, imagen.momento)
+        finally:
+            almacen.cerrar()
+
+    def intervalo(camara: Camara) -> float:
+        return INTERVALO_SEGUNDOS if camara.es_barrera else cfg.intervalo_segundos
+
     if video:
         comienzo = inicio.astimezone(timezone.utc) if inicio else datetime.now(timezone.utc)
-        seguir(camaras[0], fuentes.imagenes_video(video, cfg.intervalo_segundos, comienzo), ":memory:", None)
+        seguir(camaras[0], fuentes.imagenes_video(video, intervalo(camaras[0]), comienzo), ":memory:", None)
         return 0
     urls = {c.id: cfg.url(c) for c in camaras}
     sistema = cfg.sistema()
     base = cfg.datos / "detector.db"
-    tablero = Tablero({c.id: tuple(todas[c.id]) for c in camaras})
+    tablero = Tablero({c.id: tuple(todas.get(c.id, ())) for c in camaras})
     with archivos.uso_exclusivo(cfg.datos / "vigilar.lock"):
         Almacen(base).cerrar()  # la crea una sola vez: si los hilos la crean juntos, se bloquean
         envio = None
         if sistema:
             destino = Sistema(*sistema)
-            sincronizador = Sincronizador(base, tablero, destino.enviar, destino.enviar_foto, cfg.fotos)
+            sincronizador = Sincronizador(base, tablero, destino.enviar, destino.enviar_foto, cfg.fotos,
+                                         enviar_pasos=destino.enviar_pasos)
             envio = threading.Thread(target=sincronizador.trabajar, args=(detener,), daemon=True)
             envio.start()
         log.info("Vigilando%s. Ctrl+C para terminar.", "" if sistema else ", sin enviar al sistema")
         try:
             return _en_hilos(cfg, camaras, lambda c: seguir(c, fuentes.imagenes_camara(
-                c.id, urls[c.id], cfg.intervalo_segundos, detener), base, cfg.fotos, tablero), detener)
+                c.id, urls[c.id], intervalo(c), detener), base, cfg.fotos, tablero), detener)
         finally:
             detener.set()
             tablero.cambio.set()
@@ -291,7 +351,7 @@ def listar(cfg: Config, cantidad: int) -> int:
     try:
         lineas = [_describir(e) for e in almacen.ultimas(cantidad)]
         print("\n".join(["Estadías detectadas:", *lineas] if lineas else ["Todavía no hay estadías detectadas."]))
-        if faltan := len(almacen.pendientes("estadias")) + len(almacen.pendientes("avisos")):
+        if faltan := sum(len(almacen.pendientes(t)) for t in ("estadias", "avisos", "pasos")):
             print(f"Sin enviar al sistema: {faltan}")
         if avisos := almacen.avisos_sin_explicar(cantidad):
             print("\n".join(["Avisos:", *(_describir(a) for a in avisos)]))
@@ -322,8 +382,8 @@ def main(argumentos: list[str] | None = None) -> int:
     p.add_argument("--video", type=Path, help="usa un archivo en lugar de la cámara")
     p.add_argument("--segundos", type=_positivo, help="termina solo después de este tiempo")
 
-    p = comandos.add_parser("marcar", help="abre la ventana para marcar las cocheras")
-    p.add_argument("--camara", required=True)
+    p = comandos.add_parser("marcar", help="abre la ventana para marcar las cocheras o el recorrido de una barrera")
+    p.add_argument("--camara", help="si se omite, pasa por todas")
     origen = p.add_mutually_exclusive_group()
     origen.add_argument("--video", type=Path)
     origen.add_argument("--imagen", type=Path)
@@ -350,7 +410,11 @@ def main(argumentos: list[str] | None = None) -> int:
         if args.comando == "probar":
             return probar(cfg, cfg.camara(args.camara))
         if args.comando == "marcar":
-            return marcar(cfg, cfg.camara(args.camara), args.video, args.imagen, args.desde)
+            if args.camara:
+                return marcar(cfg, cfg.camara(args.camara), args.video, args.imagen, args.desde)
+            if args.video or args.imagen:
+                raise ErrorConfig("Con --video o --imagen hay que indicar --camara")
+            return marcar_todas(cfg)
         if args.comando == "analizar":
             return analizar(cfg, cfg.camara(args.camara), args.video)
         if args.comando == "estadias":
@@ -358,6 +422,8 @@ def main(argumentos: list[str] | None = None) -> int:
         if args.video and not args.camara:
             raise ErrorConfig("Con --video hay que indicar --camara")
         elegidas = [cfg.camara(args.camara)] if args.camara else list(cfg.camaras)
+        if args.comando == "capturar" and not args.camara:
+            elegidas = [c for c in elegidas if not c.es_barrera]
         if args.comando == "vigilar":
             return vigilar(cfg, elegidas, args.video, args.inicio)
         return capturar(cfg, elegidas, args.video, args.segundos)

@@ -2,6 +2,7 @@
 
 - Ocupada durante `abrir` seguidos abre la estadía; vacía durante `cerrar` seguidos la cierra.
 - El inicio y el fin son la hora del primer cambio, no la de la confirmación.
+- Una lectura equivocada de pocos segundos no reinicia la cuenta (ver ERROR_BREVE).
 - "Desconocido" y la falta de imagen no suman tiempo, y nunca abren ni cierran.
 - Si no hubo imagen por más de `sin_imagen`, no se sabe cuándo fue el cambio: se
   vuelve a contar desde cero y la hora queda marcada como incierta.
@@ -57,11 +58,18 @@ class Aviso:
     id: str = field(default_factory=_id)
 
 
+# Lo que puede durar una lectura equivocada sin que se descarte el cambio.
+ERROR_BREVE = timedelta(seconds=30)
+HUECO_LARGO = timedelta(minutes=15)
+
+
 @dataclass
 class _Candidata:
     desde: datetime
     incierta: bool
     acumulado: timedelta = CERO
+    en_contra: timedelta = CERO  # tiempo leído al revés desde que empezó
+    en_contra_desde: datetime | None = None
     vehiculo: str | None = None
 
 
@@ -76,7 +84,6 @@ class Seguidor:
         self._aviso: Aviso | None = None
         self._ultima: datetime | None = None
         self._ultima_segura = abierta.visto if abierta else None
-        self._hubo_duda = False
 
     @property
     def cambio_desde(self) -> datetime | None:
@@ -101,36 +108,49 @@ class Seguidor:
             self._ultima_segura = None  # el reloj retrocedió: no se puede medir el hueco
         self._ultima = ahora
         if lectura.estado is Estado.DESCONOCIDO:
-            self._hubo_duda = True
-            return []
+            return []  # no suma tiempo, pero tampoco borra lo que ya se vio
 
         hueco = ahora - self._ultima_segura if self._ultima_segura else None
         cortado = hueco is None or hueco > self._t.sin_imagen
-        seguido = hueco is not None and hueco <= self._t.paso and not self._hubo_duda
-        self._ultima_segura, self._hubo_duda = ahora, False
+        seguido = hueco is not None and hueco <= self._t.paso
+        self._ultima_segura = ahora
         if cortado:
             self._candidata = None
+        avisar_hueco: list[Estadia | Aviso] = []
         if self.abierta:
             self.abierta.visto = ahora
             if cortado and hueco:
                 self.abierta.segundos_sin_imagen += hueco.total_seconds()
+                if hueco >= HUECO_LARGO:  # se envía enseguida: ese tiempo no se cobra
+                    avisar_hueco = [self.abierta]
 
         ocupada = lectura.estado is Estado.OCUPADA
         if ocupada == bool(self.abierta):  # sigue como estaba
-            self._candidata = None
+            self._contradecir(ahora, hueco if seguido else CERO)
             if self.abierta and lectura.vehiculo and not self.abierta.vehiculo:
                 self.abierta.vehiculo = lectura.vehiculo
                 return [self.abierta]
-            return self._avisar(ahora) if lectura.estado is Estado.REVISAR and not self.abierta else []
+            return self._avisar(ahora) if lectura.estado is Estado.REVISAR and not self.abierta else avisar_hueco
 
         if self._candidata is None:
             self._candidata = _Candidata(ahora, cortado)
         elif seguido:
             self._candidata.acumulado += hueco
+        self._candidata.en_contra_desde = None
         self._candidata.vehiculo = self._candidata.vehiculo or lectura.vehiculo
         if self._candidata.acumulado < (self._t.abrir if ocupada else self._t.cerrar):
-            return []
+            return avisar_hueco
         return self._abrir(ahora) if ocupada else self._cerrar()
+
+    def _contradecir(self, ahora: datetime, tiempo: timedelta) -> None:
+        """Una lectura suelta al revés no borra el cambio que se está confirmando; varias seguidas sí."""
+        c = self._candidata
+        if c is None:
+            return
+        c.en_contra += tiempo
+        c.en_contra_desde = c.en_contra_desde or ahora
+        if ahora - c.en_contra_desde >= ERROR_BREVE or c.en_contra > c.acumulado + ERROR_BREVE:
+            self._candidata = None
 
     def _abrir(self, ahora: datetime) -> list[Estadia | Aviso]:
         c, self._candidata = self._candidata, None

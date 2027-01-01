@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 
 from .cocheras import Poligono, a_pixeles, error_poligono
+from .entrada import Recorrido, error_recorrido
 
 ANCHO_MAXIMO, ALTO_MAXIMO = 1280, 680
 ALTO_BARRA = 60
@@ -79,6 +80,52 @@ def _dibujar(base: np.ndarray, m: Marcador) -> np.ndarray:
     ayuda = m.aviso or "Clic: punto | Clic derecho: deshacer | ENTER: confirmar | ESC: salir sin guardar"
     cv2.putText(lienzo, ayuda, (10, 49), cv2.FONT_HERSHEY_SIMPLEX, 0.5, ROJO if m.aviso else BLANCO, 1)
     return lienzo
+
+
+def marcar_recorrido(pixeles: np.ndarray, existente: Recorrido | None, titulo: str) -> Recorrido | None:
+    """Dos clics: por dónde aparece el vehículo y hacia dónde va. None si se canceló."""
+    alto, ancho = pixeles.shape[:2]
+    escala = min(ANCHO_MAXIMO / ancho, ALTO_MAXIMO / alto)
+    base = cv2.resize(pixeles, (round(ancho * escala), round(alto * escala)))
+    alto, ancho = base.shape[:2]
+    puntos: list[tuple[float, float]] = []
+    aviso = ""
+
+    def al_mover(evento: int, x: int, y: int, *_: object) -> None:
+        if evento == cv2.EVENT_LBUTTONDOWN and ALTO_BARRA <= y and len(puntos) < 2:
+            puntos.append((x / (ancho - 1), min((y - ALTO_BARRA) / (alto - 1), 1.0)))
+        elif evento == cv2.EVENT_RBUTTONDOWN and puntos:
+            puntos.pop()
+
+    ventana = "Marcar barrera"
+    cv2.namedWindow(ventana, cv2.WINDOW_AUTOSIZE)
+    cv2.setMouseCallback(ventana, al_mover)
+    try:
+        while True:
+            lienzo = np.zeros((alto + ALTO_BARRA, ancho, 3), np.uint8)
+            lienzo[ALTO_BARRA:] = base
+            dibujo = puntos or list(existente or ())
+            pix = a_pixeles(dibujo, ancho, alto) + [0, ALTO_BARRA] if dibujo else []
+            for p in pix:
+                cv2.circle(lienzo, tuple(int(v) for v in p), 6, AMARILLO, -1)
+            if len(pix) == 2:
+                cv2.arrowedLine(lienzo, *(tuple(int(v) for v in p) for p in pix), AMARILLO if puntos else VERDE, 3)
+            cv2.putText(lienzo, f"{titulo}: 1) donde aparece el vehiculo  2) hacia donde va", (10, 24),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, AMARILLO, 2)
+            cv2.putText(lienzo, aviso or "Clic derecho: deshacer | ENTER: confirmar | ESC: salir sin guardar", (10, 49),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, ROJO if aviso else BLANCO, 1)
+            cv2.imshow(ventana, lienzo)
+            tecla = cv2.waitKey(30) & 0xFF
+            if tecla == ENTER:
+                elegidos = puntos or list(existente or ())
+                problema = error_recorrido(elegidos)
+                if not problema:
+                    return elegidos[0], elegidos[1]
+                aviso = f"No se puede confirmar: {problema}"
+            elif tecla == ESCAPE or cv2.getWindowProperty(ventana, cv2.WND_PROP_VISIBLE) < 1:
+                return None
+    finally:
+        cv2.destroyAllWindows()
 
 
 def marcar(pixeles: np.ndarray, habitaciones: tuple[int, ...],

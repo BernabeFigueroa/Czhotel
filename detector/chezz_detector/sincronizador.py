@@ -72,7 +72,7 @@ class _SinRedirecciones(urllib.request.HTTPRedirectHandler):
 
 
 class Sistema:
-    """Los dos pedidos que el detector puede hacerle al sistema del hotel."""
+    """Los pedidos que el detector puede hacerle al sistema del hotel."""
 
     def __init__(self, direccion: str, clave: str):
         self._direccion = direccion
@@ -84,6 +84,9 @@ class Sistema:
 
     def enviar_foto(self, estadia_id: str, cual: str, jpg: bytes) -> None:
         self._pedir("PUT", f"fotos/{estadia_id}/{cual}", "image/jpeg", jpg)
+
+    def enviar_pasos(self, pasos: list[dict]) -> None:
+        self._pedir("POST", "pasos", "application/json", json.dumps({"pasos": pasos}).encode())
 
     def _pedir(self, metodo: str, ruta: str, tipo: str, cuerpo: bytes) -> None:
         pedido = urllib.request.Request(
@@ -122,12 +125,14 @@ def _aviso(f: dict) -> dict:
 class Sincronizador:
     def __init__(self, base: Path, tablero: Tablero, enviar: Callable[[dict], None],
                  enviar_foto: Callable[[str, str, bytes], None] | None = None, fotos: Path | None = None,
-                 reloj: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+                 reloj: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+                 enviar_pasos: Callable[[list[dict]], None] | None = None):
         self._base = base
         self._tablero = tablero
         self._enviar = enviar
         self._reloj = reloj
         self._enviar_foto = enviar_foto
+        self._enviar_pasos = enviar_pasos
         self._fotos = fotos
         self._fallando = False
 
@@ -150,6 +155,7 @@ class Sincronizador:
             while self._un_lote(almacen):
                 pass
             self._enviar_fotos(almacen)
+            self._enviar_entradas(almacen)  # al final: si falla, lo de las habitaciones ya salió
         except (ErrorEnvio, sqlite3.Error) as error:
             if not self._fallando:  # un aviso por corte, no uno por intento
                 log.warning("No se pudo enviar: %s. Queda guardado y se reintenta.", error)
@@ -175,6 +181,13 @@ class Sincronizador:
                     raise
                 log.error("El sistema no aceptó la foto %s: %s", archivo, error)
             almacen.marcar_foto(archivo)
+
+    def _enviar_entradas(self, almacen: Almacen) -> None:
+        while self._enviar_pasos and (pasos := almacen.pendientes("pasos")[:LOTE]):
+            self._enviar_pasos([{"id": p["id"], "camara": p["camara"], "momento": p["inicio"],
+                                 "vehiculo": p["vehiculo"]} for p in pasos])
+            for p in pasos:
+                almacen.marcar_enviada("pasos", p["id"], p["version"])
 
     def _un_lote(self, almacen: Almacen) -> bool:
         """Envía un lote. Devuelve si quedan más."""

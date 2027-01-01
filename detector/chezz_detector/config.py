@@ -20,6 +20,7 @@ VARIABLES_URL = {
     "host": "NVR_HOST",
     "puerto": "NVR_PUERTO",
 }
+BARRERAS = ("ENTRADA", "SALIDA")  # ids de las cámaras que cuentan vehículos; el sistema los distingue por el id
 VARIABLES_SISTEMA = ("SISTEMA_URL", "DETECTOR_TOKEN")
 
 
@@ -33,6 +34,11 @@ class Camara:
     nombre: str
     habitaciones: tuple[int, ...]
     plantilla_url: str
+
+    @property
+    def es_barrera(self) -> bool:
+        """Cuenta vehículos en lugar de mirar cocheras."""
+        return self.id in BARRERAS
 
 
 @dataclass(frozen=True)
@@ -55,6 +61,10 @@ class Config:
     @property
     def archivo_cocheras(self) -> Path:
         return self.datos / "cocheras.json"
+
+    @property
+    def archivo_barreras(self) -> Path:
+        return self.datos / "barreras.json"
 
     def camara(self, camara_id: str) -> Camara:
         for camara in self.camaras:
@@ -149,7 +159,10 @@ def _leer_camara(crudo: dict) -> Camara:
         raise ErrorConfig(f"La URL de la cámara {camara_id} debe empezar con rtsp://")
     if "@" in url and "{clave}" not in url:
         raise ErrorConfig(f"La cámara {camara_id} tiene la clave escrita en la URL. Usá {{clave}} y el .env")
-    habitaciones = tuple(int(h) for h in crudo["habitaciones"])
-    if not habitaciones:
+    nombre = str(crudo.get("nombre", camara_id))
+    habitaciones = tuple(int(h) for h in crudo.get("habitaciones", ()))
+    if camara_id in BARRERAS and habitaciones:
+        raise ErrorConfig(f"La cámara {camara_id} cuenta vehículos: no puede tener habitaciones")
+    if camara_id not in BARRERAS and not habitaciones:
         raise ErrorConfig(f"La cámara {camara_id} no tiene habitaciones")
-    return Camara(camara_id, str(crudo.get("nombre", camara_id)), habitaciones, url)
+    return Camara(camara_id, nombre, habitaciones, url)

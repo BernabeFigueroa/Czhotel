@@ -77,6 +77,46 @@ class ReglasTest(Simulacion):
         self.pasar(L, 3.1)
         self.assertIsNotNone(self.estadias[0].fin)
 
+    def test_lecturas_equivocadas_sueltas_no_impiden_abrir_ni_cerrar(self):
+        self.pasar(L, 1)
+        for _ in range(5):  # cada 2 minutos, 5 segundos al revés
+            self.pasar(O, 2)
+            self.pasar(L, 5 / 60)
+        self.assertEqual([e.inicio for e in self.estadias], [self.hora(1)])
+        self.pasar(O, 10)
+        salida = self.ahora
+        for _ in range(3):
+            self.pasar(L, 1.5)
+            self.pasar(O, 5 / 60)
+        self.assertEqual([e.fin for e in self.estadias], [salida])
+
+    def test_lecturas_dudosas_intercaladas_no_impiden_abrir(self):
+        self.pasar(L, 1)
+        inicio = self.ahora
+        for _ in range(100):
+            self.pasar(O, 2.5 / 60)
+            self.pasar(D, 2.5 / 60)
+        self.assertEqual([e.inicio for e in self.estadias], [inicio])
+
+    def test_usos_cortos_repetidos_no_se_suman(self):
+        self.pasar(L, 1)
+        for _ in range(60):  # autos que maniobran: 10 segundos cada 35
+            self.pasar(O, 10 / 60)
+            self.pasar(L, 25 / 60)
+        self.assertEqual(self.estadias, [])
+
+    def test_pc_apagada_con_la_habitacion_ocupada_avisa_el_hueco(self):
+        for vuelve in (O, L):
+            with self.subTest(vuelve):
+                self.setUp()
+                self.pasar(L, 1)
+                self.pasar(O, 60)
+                self.sin_camara(13 * 60)
+                self.datos = {}
+                self.pasar(vuelve, 0.1)
+                [e] = self.estadias  # se informa al volver, sin esperar a que cierre
+                self.assertAlmostEqual(e.segundos_sin_imagen, 13 * 3600, delta=10)
+
     def test_desconocido_nunca_abre_ni_cierra(self):
         self.pasar(L, 1)
         self.pasar(D, 600)

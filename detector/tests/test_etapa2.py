@@ -54,6 +54,36 @@ class CortinaTest(unittest.TestCase):
     def test_cortina_torcida(self):
         self.assertAlmostEqual(self.medir(dibujar(0.75, inclinacion=25)), 0.75, delta=0.08)
 
+    def de_noche(self, tapado, tela_pareja=True):
+        """Farol encima: franja de sombra arriba, y la luz se apaga hacia el piso."""
+        pixeles = np.full((200, 200, 3), 30, np.uint8).astype(np.float32)
+        filas = np.arange(160)
+        luz = np.where(filas < 28, 70, 150 - (filas - 28) * 0.55)
+        pixeles[20:180, 50:150] = luz[:, None, None] * np.array([1.0, 0.85, 0.7])
+        borde = 20 + round(tapado * 160)
+        pixeles[borde:180, 50:150] = 175
+        if not tela_pareja:  # interior abierto: pared con una lámpara a un costado
+            pixeles[48:180, 50:150] = 130
+            pixeles[48:180, 50:80] = 240
+        ruido = np.random.default_rng(1).normal(0, 3, pixeles.shape)
+        return np.clip(pixeles + ruido, 0, 255).astype(np.uint8)
+
+    def test_la_sombra_del_farol_no_es_una_cortina_alta(self):
+        for tapado in (0.72, 0.9, 1.0):  # 1.0: llega al piso y no se ve ningún borde
+            with self.subTest(tapado):
+                self.assertGreaterEqual(self.medir(self.de_noche(tapado)), 0.6)
+
+    def test_lampara_que_esconde_el_borde_de_una_cortina_alta(self):
+        """La 18 el 1/1 a las 05:40: la línea más marcada era la del piso."""
+        pixeles = np.full((200, 200, 3), 120, np.uint8)
+        pixeles[20:56, 50:150] = (150, 118, 90)   # tela celeste
+        pixeles[56:150, 50:150] = 120             # pared gris, con la misma luz que la tela
+        pixeles[150:180, 50:150] = 190            # piso claro
+        self.assertAlmostEqual(self.medir(pixeles), 36 / 160, delta=0.05)
+
+    def test_interior_iluminado_de_noche_sigue_siendo_cortina_alta(self):
+        self.assertLess(self.medir(self.de_noche(1.0, tela_pareja=False)), 0.33)
+
     def test_sin_imagen_util_no_inventa(self):
         for nivel in (0, 10, 128, 255):
             with self.subTest(nivel):

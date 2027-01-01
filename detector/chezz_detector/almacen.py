@@ -9,8 +9,12 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .estadias import Aviso, Estadia
+
+if TYPE_CHECKING:
+    from .entrada import Paso
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS estadias (
@@ -37,6 +41,14 @@ CREATE TABLE IF NOT EXISTS avisos (
     inicio TEXT NOT NULL,
     fin TEXT NOT NULL,
     estadia_id TEXT,
+    version INTEGER NOT NULL DEFAULT 1,
+    version_enviada INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS pasos (
+    id TEXT PRIMARY KEY,
+    camara TEXT NOT NULL,
+    inicio TEXT NOT NULL,
+    vehiculo TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,
     version_enviada INTEGER NOT NULL DEFAULT 0
 );
@@ -82,6 +94,11 @@ class Almacen:
             self._db.execute(
                 f"INSERT INTO {tabla} ({', '.join(valores)}) VALUES ({', '.join('?' * len(valores))}) "
                 f"ON CONFLICT(id) DO UPDATE SET {cambios}, version = version + 1", tuple(valores.values()))
+
+    def guardar_paso(self, paso: Paso) -> None:
+        with self._db:
+            self._db.execute("INSERT OR IGNORE INTO pasos (id, camara, inicio, vehiculo) VALUES (?, ?, ?, ?)",
+                             (paso.id, paso.camara, _texto(paso.momento), paso.vehiculo))
 
     def anotar_visto(self, estadia: Estadia) -> None:
         """Dato interno para medir huecos tras un reinicio: no genera un envío."""
@@ -129,7 +146,7 @@ class Almacen:
 
     @staticmethod
     def _validar(tabla: str) -> None:
-        if tabla not in ("estadias", "avisos"):
+        if tabla not in ("estadias", "avisos", "pasos"):
             raise ValueError(f"Tabla desconocida: {tabla}")
 
 
