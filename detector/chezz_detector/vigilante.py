@@ -44,7 +44,7 @@ class Vigilante:
         self._anotado = {}
 
     def procesar(self, imagen: Imagen) -> list[Estadia | Aviso]:
-        lecturas = self._analizador.procesar(imagen)
+        lecturas = self._analizador.procesar(imagen, {h for h, s in self._seguidores.items() if s.abierta})
         with self._tablero.candado:
             self._tablero.anotar_imagen(self._camara, imagen.momento)
             return self._registrar(imagen, lecturas)
@@ -53,11 +53,13 @@ class Vigilante:
         todos = []
         for habitacion, lectura in lecturas.items():
             seguidor = self._seguidores[habitacion]
+            anterior = seguidor.abierta
             cambios = seguidor.leer(lectura)
             if self._fotos and seguidor.cambio_desde == lectura.momento:
                 self._foto_cambio[habitacion] = foto_cochera(imagen.pixeles, self._marcadas[habitacion])
             for cambio in cambios:
-                if isinstance(cambio, Estadia):
+                # Solo al abrir y al cerrar: otro aviso no debe gastar la foto del cambio que se está confirmando.
+                if isinstance(cambio, Estadia) and (cambio.fin or cambio is not anterior):
                     self._guardar_foto(cambio)
                 self._sin_guardar[cambio.id] = cambio
             self._guardar_pendientes()

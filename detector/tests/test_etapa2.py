@@ -147,6 +147,37 @@ class AnalizadorTest(unittest.TestCase):
         self.assertEqual(self.ver(0.12, veces=4), Estado.OCUPADA)
         self.assertEqual(self.ver(0.12, veces=5), Estado.LIBRE)
 
+    def con_auto(self, pixeles, luz=1.0):
+        """Un auto de verdad dibujado en la cochera, para que la escena cambie cuando se va."""
+        pixeles = pixeles.copy()
+        cv2.rectangle(pixeles, (65, 90), (125, 168), (190, 190, 190), -1)
+        cv2.rectangle(pixeles, (73, 97), (117, 122), (40, 40, 40), -1)
+        cv2.rectangle(pixeles, (85, 145), (105, 153), (240, 240, 240), -1)
+        return np.clip(pixeles * luz, 0, 255).astype(np.uint8)
+
+    def seguir(self, pixeles, veces, *objetos, abierta=True):
+        self.detector.objetos = list(objetos)
+        for _ in range(veces):
+            self.segundos += 2.5
+            lectura = self.analizador.procesar(
+                Imagen(INICIO + timedelta(seconds=self.segundos), pixeles), {1} if abierta else ())[1]
+        return lectura.estado
+
+    def test_auto_que_el_modelo_deja_de_ver_sigue_adentro_hasta_que_la_escena_cambia(self):
+        auto = self.con_auto(dibujar(0.2))
+        self.seguir(auto, 4, AUTO)
+        self.assertEqual(self.seguir(auto, 100), Estado.OCUPADA)
+        self.assertEqual(self.seguir(self.con_auto(dibujar(0.2), luz=0.6), 100), Estado.OCUPADA)
+        self.assertEqual(self.seguir(dibujar(0.2), 1), Estado.LIBRE)
+
+    def test_sin_estadia_abierta_o_despues_de_dos_horas_no_alcanza_con_verse_igual(self):
+        auto = self.con_auto(dibujar(0.2))
+        self.seguir(auto, 4, AUTO, abierta=False)
+        self.assertEqual(self.seguir(auto, 20, abierta=False), Estado.LIBRE)
+        self.seguir(auto, 4, AUTO)
+        self.segundos += 2 * 3600
+        self.assertEqual(self.seguir(auto, 4), Estado.LIBRE)
+
     def test_una_deteccion_aislada_no_ocupa(self):
         self.ver(0.12, veces=3)
         self.assertEqual(self.ver(0.12, AUTO), Estado.LIBRE)
