@@ -72,6 +72,18 @@ try {
                 -Settings $ajustes -Principal $quien -Force | Out-Null
             Write-Host 'Listo: arranca solo al iniciar sesion en Windows.'
         }
+
+        # Una vez por dia busca versiones nuevas. Ver actualizar.ps1.
+        $propio = "$datos\actualizador"
+        New-Item -ItemType Directory "$propio\aplicados" -Force | Out-Null
+        Copy-Item "$origen\actualizar.ps1" $propio -Force
+        Copy-Item "$origen\datos\*.json" "$propio\aplicados" -Force
+        $accion = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$propio\actualizar.ps1`""
+        $ajustes = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1) `
+            -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RunOnlyIfNetworkAvailable
+        Register-ScheduledTask -TaskName "$tarea-Actualizar" -Action $accion -Trigger (New-ScheduledTaskTrigger -Daily -At '09:00') `
+            -Settings $ajustes -Principal $quien -Force | Out-Null
+        Write-Host 'Listo: todos los dias a las 9 busca actualizaciones.'
         powercfg /change standby-timeout-ac 0
         powercfg /change hibernate-timeout-ac 0
     }

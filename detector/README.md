@@ -160,6 +160,15 @@ lo que queda sin pareja figura "a revisar". De la salida solo muestra cuántos s
 prender la PC, sin ventana, y se levanta sola si se cae. `2-MARCAR.cmd` pasa por todas las cámaras
 para volver a marcarlas y reinicia el detector.
 
+## Actualizaciones
+
+La tarea `ChezDetector-Actualizar` mira todos los días a las 9 la rama `detector-estable`. Si hay una
+versión nueva la baja, corre sus pruebas y recién entonces la pone. Si no conectan las mismas cámaras que
+antes, vuelve a la anterior y no la reintenta. Las marcas solo cambian si la versión trae otras. El
+resultado queda en `logs/actualizador.log`.
+
+Para publicar una versión: `bash detector/instalador/publicar.sh <carpeta con los tres .json>`.
+
 ## Imágenes
 
 Con las cocheras marcadas, lo que queda afuera se guarda en negro. Antes de

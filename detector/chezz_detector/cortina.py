@@ -25,10 +25,12 @@ SALTO_CLARO = 50.0     # desde acá, más contraste no hace más creíble a un b
 PARECIDO = 0.6         # parte del mejor puntaje que alcanza para ser candidata
 LUZ_MINIMA = 25.0      # por debajo, la imagen es demasiado oscura para decidir
 CERCANIA = 20          # filas: dos candidatas más cerca que esto son el mismo borde
+DINTEL_HASTA = 18      # filas: una cortina enrollada siempre tapa más que esto
 SOMBRA_HASTA = 66      # filas: la sombra del farol solo aparece en el tercio de arriba
 TELA_HASTA = 130       # filas que se miran para saber si debajo de la sombra hay tela
 SALTO_EN_TELA = 20.0   # en medio de la tela, menos que esto es una arruga y no un borde
 TELA_DESPAREJA = 0.24  # diferencia de luz entre costados, sobre la luz media
+TELA_LISA = 0.12       # diferencia de luz máxima, a lo ancho y a lo alto, de una tela de día
 TELA_APAGADA = 0.85    # luz que queda abajo respecto de la de arriba: hasta acá es tela
 COLOR_MINIMO = 5.0     # cuánto se aparta del gris la cortina para poder usar su color
 COLOR_QUEDA = 0.4      # si más abajo queda menos color que esto, ahí ya no hay cortina
@@ -63,6 +65,8 @@ def medir(pixeles: np.ndarray, poligono: Poligono) -> Cortina:
     if puntaje.max() < SALTO_MINIMO:
         return Cortina(None, "no se distingue el borde de la cortina")
     borde = _primera(puntaje, 0)
+    if borde < DINTEL_HASTA and _es_pareja(frente, borde) and puntaje[borde + CERCANIA:].max() >= SALTO_MINIMO:
+        borde = _primera(puntaje, borde + CERCANIA)  # era la sombra del dintel sobre la cortina baja
     while borde <= SOMBRA_HASTA:
         tela = _hay_tela_debajo(frente, borde)
         if tela is None:
@@ -80,6 +84,13 @@ def medir(pixeles: np.ndarray, poligono: Poligono) -> Cortina:
         if fin is not None:
             return Cortina(fin / ALTO)
     return Cortina(borde / ALTO)
+
+
+def _es_pareja(frente: np.ndarray, borde: int) -> bool:
+    """True si debajo de la línea la luz es igual en todo el frente: es tela, no un interior."""
+    zona = frente[borde + 10:150, 10:-10]
+    luz = np.median(zona)
+    return all(float(np.ptp(np.percentile(np.median(zona, axis=eje), [10, 90]))) / luz <= TELA_LISA for eje in (0, 1))
 
 
 def _fin_del_color(derecho: np.ndarray) -> int | None:

@@ -19,13 +19,14 @@ from .fuentes import Imagen
 from .objetos import Objeto
 
 TAPADO_OCUPADA = 0.50  # la mitad o más: ocupada, aunque no se vea ningún vehículo
-TAPADO_ALTA = 0.33     # menos de un tercio: cortina alta (enrolladas llegan a tapar 0,25)
+TAPADO_ALTA = 0.40     # menos que esto: cortina alta (enrolladas llegan a tapar 0,35)
 # Es bajo porque se exige repetición: ver VISTAS_MINIMAS.
 CONFIANZA_VEHICULO = 0.12
 CONFIANZA_PERSONA = 0.40
 MEMORIA = timedelta(seconds=20)
 VISTAS_MINIMAS = 2     # veces que debe verse un vehículo dentro de MEMORIA
 MEDIDAS_MINIMAS = 2
+MARGEN_COSTADO = 0.06   # parte del ancho que se mira a los costados de las cocheras
 
 
 class Estado(str, Enum):
@@ -82,6 +83,8 @@ class Analizador:
         self._cocheras = cocheras
         self._detector = detector
         self._vistas: dict[int, deque[_Vista]] = {h: deque() for h in cocheras}
+        self._partes = _partir(cocheras)
+        self._turno = 0
 
     def procesar(self, imagen: Imagen) -> dict[int, Lectura]:
         alto, ancho = imagen.pixeles.shape[:2]
@@ -89,12 +92,17 @@ class Analizador:
         y1 = min(c[:, 1].min() for c in contornos.values())
         y2 = max(c[:, 1].max() for c in contornos.values())
         margen = round(alto * 0.046)
-        zona = (0, max(0, int(y1) - margen), ancho, min(alto, int(y2) + margen))
+        # Una parte por imagen: los vehículos se ven más grandes sin analizar el doble.
+        parte = self._partes[self._turno % len(self._partes)]
+        self._turno += 1
+        x1, x2 = min(contornos[h][:, 0].min() for h in parte), max(contornos[h][:, 0].max() for h in parte)
+        zona = (max(0, int(x1 - ancho * MARGEN_COSTADO)), max(0, int(y1) - margen),
+                min(ancho, int(x2 + ancho * MARGEN_COSTADO)), min(alto, int(y2) + margen))
         objetos = self._detector.detectar(imagen.pixeles, zona)
 
         lecturas = {}
         for habitacion, contorno in contornos.items():
-            adentro = [o for o in objetos if _adentro(o, contorno)]
+            adentro = [o for o in objetos if habitacion in parte and _adentro(o, contorno)]
             vehiculos = [o for o in adentro if o.clase != "persona" and o.confianza >= CONFIANZA_VEHICULO]
             vista = _Vista(
                 imagen.momento,
@@ -117,6 +125,20 @@ class Analizador:
         vehiculo = max(set(vehiculos), key=vehiculos.count) if len(vehiculos) >= VISTAS_MINIMAS else None
         estado, motivo = decidir(tapado, vehiculo, any(v.persona for v in vistas))
         return Lectura(nueva.momento, estado, motivo, tapado, vehiculo)
+
+
+def _partir(cocheras: dict[int, Poligono]) -> list[list[int]]:
+    """Divide la fila en dos partes de ancho parecido, sin cortar ninguna cochera."""
+    bordes = {h: (min(x for x, _ in p), max(x for x, _ in p)) for h, p in cocheras.items()}
+    fila = sorted(cocheras, key=lambda h: bordes[h])
+    if len(fila) == 1:
+        return [fila]
+
+    def ancho(parte: list[int]) -> float:
+        return max(bordes[h][1] for h in parte) - min(bordes[h][0] for h in parte)
+
+    corte = min(range(1, len(fila)), key=lambda i: max(ancho(fila[:i]), ancho(fila[i:])))
+    return [fila[:corte], fila[corte:]]
 
 
 def _adentro(objeto: Objeto, contorno: np.ndarray) -> bool:

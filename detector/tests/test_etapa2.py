@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from chezz_detector import cortina
-from chezz_detector.estado import Analizador, Estado, decidir
+from chezz_detector.estado import Analizador, Estado, _partir, decidir
 from chezz_detector.fuentes import Imagen
 from chezz_detector.marcador import Marcador
 from chezz_detector.objetos import DetectorObjetos, Objeto
@@ -31,6 +31,11 @@ def dibujar(tapado, tela=(160, 150, 140), fondo=(80, 75, 70), piso=(150, 170, 19
 
 
 class CortinaTest(unittest.TestCase):
+    def test_sombra_del_dintel_sobre_la_cortina_baja(self):
+        pixeles = dibujar(0.94)
+        pixeles[20:31, 50:150] = pixeles[20:31, 50:150] * 0.75
+        self.assertGreater(self.medir(pixeles), 0.9)
+
     def medir(self, pixeles):
         return cortina.medir(pixeles, COCHERA).tapado
 
@@ -166,6 +171,18 @@ class AnalizadorTest(unittest.TestCase):
     def test_tras_un_corte_no_usa_lo_anterior(self):
         self.ver(0.9, veces=4)
         self.assertEqual(self.ver(0.9, pasan=600), Estado.DESCONOCIDO)
+
+    def test_alterna_las_partes_y_ve_todas_las_cocheras(self):
+        fila = {h: [(x, 0.1), (x + 0.2, 0.1), (x + 0.2, 0.9), (x, 0.9)] for h, x in ((9, 0.02), (10, 0.27), (11, 0.52), (12, 0.77))}
+        self.assertEqual(_partir(fila), [[9, 10], [11, 12]])
+        zonas = []
+        self.detector.detectar = lambda pixeles, zona: zonas.append(zona) or [Objeto("auto", 0.6, (160, 80, 190, 170))]
+        analizador = Analizador(fila, self.detector)
+        for i in range(4):
+            lecturas = analizador.procesar(Imagen(INICIO + timedelta(seconds=2.5 * i), dibujar(0.12)))
+        self.assertEqual([h for h, l in lecturas.items() if l.vehiculo], [12])
+        self.assertLess(zonas[0][2], 130)
+        self.assertGreater(zonas[1][0], 80)
 
     def test_exige_cuatro_esquinas(self):
         with self.assertRaisesRegex(ValueError, "4 esquinas"):
