@@ -2,8 +2,9 @@ import { Pool, PoolClient } from 'pg';
 import { Shift } from '../../domain/entities/Shift';
 import {
   CameraRoomChange, CameraStatus, CameraStay, CameraSyncData, CameraWarning, CuandoFoto, DayControl, DetectadaConFotos,
-  ICameraRepository,
+  GatePass, ICameraRepository,
 } from '../../application/ports/ICameraRepository';
+import { ControlEntradas, controlarEntradas, PasoEntrada } from '../../domain/controlarEntradas';
 import { compararRegistros, Registrada } from '../../domain/compararRegistros';
 
 const TABLA_INEXISTENTE = '42P01';
@@ -17,6 +18,16 @@ interface RoomRow {
   estado_actual: string;
   turno_actual_inicio: Date | null;
   vehiculo: string;
+}
+
+/** `camara` es ENTRADA o SALIDA. */
+type PasoBarrera = PasoEntrada & { camara: string };
+
+interface CoberturaRow {
+  camara: string;
+  desde: Date;
+  hasta: Date;
+  habitaciones: number[];
 }
 
 /** Guarda lo que envía el detector y, solo en las habitaciones pasadas a cámara, lleva el registro. */
@@ -78,6 +89,16 @@ export class PostgresCameraRepository implements ICameraRepository {
     });
   }
 
+  async guardarPasos(pasos: GatePass[]): Promise<void> {
+    await this.transaccion(async (db) => {
+      for (const p of pasos) {
+        await db.query(
+          'INSERT INTO camara_pasos (id, camara, momento, vehiculo) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING',
+          [p.id, p.camara, p.momento, p.vehiculo]);
+      }
+    });
+  }
+
   async guardarFoto(estadiaId: string, cual: CuandoFoto, jpg: Buffer): Promise<boolean> {
     const res = await this.pool.query(
       `INSERT INTO camara_fotos (estadia_id, cual, tomada, jpg)
@@ -109,7 +130,7 @@ export class PostgresCameraRepository implements ICameraRepository {
     // Un día de margen a cada lado, para no cortar lo que cruza las 07:00.
     const rango = [new Date(desde.getTime() - 86_400_000), new Date(hasta.getTime() + 86_400_000)];
 
-    const [latidos, estadias, turnos, ocupadas, cobertura, avisos] = await Promise.all([
+    const [latidos, estadias, turnos, ocupadas, cobertura, avisos, pasos] = await Promise.all([
       this.pool.query(
         `SELECT l.camara, l.habitaciones, l.ultima_imagen, l.recibido,
            ARRAY(SELECT habitacion_id FROM camara_habitaciones WHERE habitacion_id = ANY(l.habitaciones) ORDER BY 1) AS registro
@@ -128,10 +149,11 @@ export class PostgresCameraRepository implements ICameraRepository {
       this.pool.query(
         `SELECT id, turno_actual_inicio FROM habitaciones WHERE estado_actual = 'OCUPADA' AND turno_actual_inicio IS NOT NULL
          AND turno_actual_inicio < $1 AND id NOT IN (SELECT habitacion_id FROM camara_habitaciones)`, [rango[1]]),
-      this.pool.query('SELECT desde, hasta, habitaciones FROM camara_cobertura WHERE desde < $2 AND hasta > $1', rango),
+      this.pool.query('SELECT camara, desde, hasta, habitaciones FROM camara_cobertura WHERE desde < $2 AND hasta > $1', rango),
       this.pool.query(
         `SELECT habitacion_id AS habitacion, inicio, fin FROM camara_avisos
          WHERE estadia_id IS NULL AND inicio >= $1 AND inicio < $2 ORDER BY inicio DESC`, [desde, hasta]),
+      this.leerPasos(rango),
     ]);
 
     const conCamara = new Set<number>(cobertura.rows.flatMap((c) => c.habitaciones));
@@ -142,7 +164,7 @@ export class PostgresCameraRepository implements ICameraRepository {
     const detectadas: DetectadaConFotos[] = estadias.rows.map((e) => ({
       id: e.id, habitacion: e.habitacion_id, inicio: e.inicio, inicioIncierto: e.inicio_incierto, fin: e.fin,
       finIncierto: e.fin_incierto, precioBase: Number(e.precio_base), registraCamara: e.registra_camara,
-      vehiculo: e.vehiculo, fotos: e.fotos,
+      vehiculo: e.vehiculo, fotos: e.fotos, minutosSinImagen: Math.floor(Number(e.segundos_sin_imagen) / 60),
     }));
     const tuvoImagen = (habitacion: number, ini: Date, fin: Date) => cobertura.rows.some((c) =>
       c.habitaciones.includes(habitacion) && c.desde.getTime() <= ini.getTime() + MARGEN_IMAGEN_MS
@@ -160,7 +182,44 @@ export class PostgresCameraRepository implements ICameraRepository {
         .sort((a, b) => a.inicio.getTime() - b.inicio.getTime()),
       comparaciones: compararRegistros(detectadas, registradas, tuvoImagen, ahora)
         .filter((c) => c.inicio >= desde && c.inicio < hasta),
+      entradas: this.controlarEntradas(pasos, detectadas, latidos.rows, cobertura.rows, desde, hasta, ahora),
       avisos: avisos.rows,
+    };
+  }
+
+  /** Null si todavía no se creó la tabla: el resto de la sección funciona igual. */
+  private async leerPasos(rango: Date[]): Promise<PasoBarrera[] | null> {
+    try {
+      const res = await this.pool.query('SELECT id, camara, momento, vehiculo FROM camara_pasos WHERE momento >= $1 AND momento < $2', rango);
+      return res.rows;
+    } catch (error: any) {
+      if (error.code === TABLA_INEXISTENTE) return null;
+      throw error;
+    }
+  }
+
+  private controlarEntradas(
+    pasos: PasoBarrera[] | null, detectadas: DetectadaConFotos[], latidos: { habitaciones: number[] }[],
+    cobertura: CoberturaRow[], desde: Date, hasta: Date, ahora: Date,
+  ): ControlEntradas | null {
+    if (!pasos) return null;
+    const de = <T extends { camara: string }>(barrera: string, filas: T[]) => filas.filter((f) => f.camara === barrera);
+    const deEntrada = de('ENTRADA', cobertura);
+    const entraron = de('ENTRADA', pasos), salieron = de('SALIDA', pasos);
+    const cuentaSalida = salieron.length > 0 || de('SALIDA', cobertura).length > 0;
+    if (entraron.length === 0 && deEntrada.length === 0 && !cuentaSalida) return null;
+    const cubre = (filas: CoberturaRow[], ini: Date, fin: Date) => filas.some((c) =>
+      c.desde.getTime() <= ini.getTime() + MARGEN_IMAGEN_MS && c.hasta.getTime() >= fin.getTime() - MARGEN_IMAGEN_MS);
+    const habitaciones = [...new Set(latidos.flatMap((l) => l.habitaciones))];
+    const control = controlarEntradas(
+      entraron, detectadas,
+      (ini, fin) => habitaciones.every((h) => cubre(cobertura.filter((c) => c.habitaciones.includes(h)), ini, fin)),
+      (ini, fin) => cubre(deEntrada, ini, fin), ahora);
+    const delDia = (momento: Date) => momento >= desde && momento < hasta;
+    return {
+      pasos: control.pasos.filter((p) => delDia(p.momento)),
+      sinVehiculo: control.sinVehiculo.filter((e) => delDia(e.inicio)),
+      salidas: cuentaSalida ? salieron.filter((p) => delDia(p.momento)).sort((a, b) => a.momento.getTime() - b.momento.getTime()) : null,
     };
   }
 

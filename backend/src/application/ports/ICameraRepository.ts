@@ -1,4 +1,5 @@
 import { Comparacion, Detectada } from '../../domain/compararRegistros';
+import { ControlEntradas } from '../../domain/controlarEntradas';
 
 export type CuandoFoto = 'inicio' | 'fin';
 
@@ -61,7 +62,14 @@ export interface CameraStatus {
   llevaRegistroDe: number[];
 }
 
-export type DetectadaConFotos = Detectada & { vehiculo: string | null; fotos: CuandoFoto[] };
+export type DetectadaConFotos = Detectada & { vehiculo: string | null; fotos: CuandoFoto[]; minutosSinImagen: number };
+
+export interface GatePass {
+  id: string;
+  camara: string;
+  momento: Date;
+  vehiculo: 'auto' | 'moto';
+}
 
 export interface DayControl {
   fecha: string;
@@ -69,6 +77,8 @@ export interface DayControl {
   /** Lo que vieron las cámaras, por hora de entrada. */
   estadias: DetectadaConFotos[];
   comparaciones: Comparacion<DetectadaConFotos>[];
+  /** Vehículos que entraron y salieron, contra las habitaciones que se ocuparon. Null si no se cuentan. */
+  entradas: ControlEntradas | null;
   /** Personas vistas en una cochera vacía, sin estadía que lo explique. */
   avisos: { habitacion: number; inicio: Date; fin: Date }[];
 }
@@ -77,6 +87,7 @@ export interface ICameraRepository {
   /** Indica si la cámara lleva el registro de esta habitación. */
   usaCamara(habitacionId: number): Promise<boolean>;
   sincronizar(datos: CameraSyncData): Promise<CameraRoomChange[]>;
+  guardarPasos(pasos: GatePass[]): Promise<void>;
   /** Devuelve false si la estadía todavía no llegó. */
   guardarFoto(estadiaId: string, cual: CuandoFoto, jpg: Buffer): Promise<boolean>;
   leerFoto(estadiaId: string, cual: CuandoFoto): Promise<Buffer | null>;

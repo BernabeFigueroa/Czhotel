@@ -26,6 +26,10 @@ const envio = z.object({
   })).max(100),
 });
 
+const entradas = z.object({
+  pasos: z.array(z.object({ id: z.string().uuid(), camara, momento: fecha, vehiculo: z.enum(['auto', 'moto']) })).max(100),
+});
+
 const resumen = (texto: string) => createHash('sha256').update(texto).digest();
 
 /** Única puerta de entrada del detector. Su clave no sirve para ninguna otra cosa. */
@@ -52,6 +56,18 @@ export function createDetectorRouter(camaras: ICameraRepository, sse: SSEBroadca
       res.status(guardada ? 200 : 409).json({ success: guardada });
     } catch (error) {
       console.error('[Cámaras] Error guardando una foto:', error);
+      res.status(500).json({ error: 'No se pudo guardar' });
+    }
+  });
+
+  router.post('/pasos', async (req, res) => {
+    const datos = entradas.safeParse(req.body);
+    if (!datos.success) return res.status(400).json({ error: 'Datos inválidos' });
+    try {
+      await camaras.guardarPasos(datos.data.pasos);
+      res.json({ success: true });
+    } catch (error) {
+      console.error('[Cámaras] Error guardando los vehículos de la entrada:', error);
       res.status(500).json({ error: 'No se pudo guardar' });
     }
   });

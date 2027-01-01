@@ -54,6 +54,15 @@ CREATE TABLE IF NOT EXISTS camara_cobertura (
     PRIMARY KEY (camara, desde)
 );
 
+-- Vehículos que cruzaron las barreras (camara: ENTRADA o SALIDA): solo hora y tipo, sin fotos ni patentes.
+CREATE TABLE IF NOT EXISTS camara_pasos (
+    id UUID PRIMARY KEY,
+    camara VARCHAR(50) NOT NULL,
+    momento TIMESTAMPTZ NOT NULL,
+    vehiculo VARCHAR(20) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_camara_pasos_momento ON camara_pasos(momento);
+
 -- Fotos de inicio y fin, solo de la cochera. Se borran solas a los 15 días.
 CREATE TABLE IF NOT EXISTS camara_fotos (
     estadia_id UUID NOT NULL REFERENCES camara_estadias(id) ON DELETE CASCADE,

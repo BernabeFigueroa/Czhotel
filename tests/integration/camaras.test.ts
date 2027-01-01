@@ -311,6 +311,41 @@ describe.skipIf(!esLocal)('Registro por cámaras', () => {
     expect(dia.camaras).toMatchObject([{ id: 'A', estado: 'sin_imagen', llevaRegistroDe: [] }]);
   });
 
+  it('controla los vehículos de la entrada contra las habitaciones', async () => {
+    const fecha = '2026-12-20';
+    t0 = new Date(`${fecha}T07:00:00-03:00`).getTime();
+    const leer = () => camaras.controlDelDia(fecha);
+    const pasar = (pasos: any[], clave = CLAVE) => fetch(`${base}/api/detector/pasos`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${clave}` },
+      body: JSON.stringify({ pasos }),
+    }).then((r) => r.status);
+    const paso = (min: number, vehiculo = 'auto') => ({ id: randomUUID(), camara: 'ENTRADA', momento: hora(min), vehiculo });
+
+    await ok({
+      camaras: [{ id: 'A', habitaciones: [5, 6], imagenDesde: hora(0), ultimaImagen: hora(700) }],
+      estadias: [estadia(60, 150), estadia(300, 400, { habitacion: 6, segundosSinImagen: 5430 }), estadia(600, 650)],
+    });
+    expect((await leer()).entradas).toBeNull(); // sin cámara en la entrada no hay control
+
+    await ok({ camaras: [{ id: 'ENTRADA', habitaciones: [], imagenDesde: hora(200), ultimaImagen: hora(700) }] });
+    expect((await leer()).entradas!.salidas).toBeNull(); // la salida todavía no se cuenta
+    const pasos = [paso(58), paso(298, 'moto'), paso(500), { ...paso(155), camara: 'SALIDA' }];
+    expect(await pasar(pasos, 'otra')).toBe(401);
+    expect(await pasar([{ ...pasos[0], vehiculo: 'persona' }])).toBe(400);
+    expect(await pasar(pasos)).toBe(200);
+    expect(await pasar(pasos)).toBe(200); // reenviar no duplica
+    const { entradas } = await leer();
+    expect(entradas!.pasos.map((p) => [p.vehiculo, p.resultado])).toEqual([
+      ['auto', 'ocupo'], ['moto', 'ocupo'], ['auto', 'a_revisar'],
+    ]);
+    expect(entradas!.salidas!.map((p) => [p.vehiculo, p.momento])).toEqual([['auto', new Date(hora(155))]]);
+    expect(entradas!.sinVehiculo).toEqual([{ habitacion: 5, inicio: new Date(hora(600)) }]);
+
+    await pool.query('DROP TABLE camara_pasos'); // publicado antes de crear la tabla
+    expect(await leer()).toMatchObject({ entradas: null, estadias: [{ minutosSinImagen: 0 }, { minutosSinImagen: 90 }, {}] });
+    await ok({ estadias: [estadia(680, null)] });
+  });
+
   it('lo que registra la cámara no se compara consigo mismo', async () => {
     await pasarACamara();
     await ok({ estadias: [estadia(1, 90)], ...ve(null) });
