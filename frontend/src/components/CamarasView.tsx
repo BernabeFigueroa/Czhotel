@@ -27,8 +27,7 @@ interface EstadoCamara {
 }
 
 interface Entradas {
-  pasos: { id: string; momento: string; vehiculo: 'auto' | 'moto'; resultado: 'ocupo' | 'a_revisar' | 'en_curso' | 'sin_imagen' }[];
-  sinVehiculo: { habitacion: number; inicio: string }[];
+  pasos: { id: string; momento: string; vehiculo: 'auto' | 'moto' }[];
   salidas: { id: string; momento: string; vehiculo: 'auto' | 'moto' }[] | null;
 }
 
@@ -238,7 +237,6 @@ export const CamarasView: React.FC<CamarasViewProps> = ({
                     filas={dia.estadias.filter((e) => turno.incluye(minutoDelDia(e.inicio)))}
                     entradas={dia.entradas && {
                       pasos: dia.entradas.pasos.filter((p) => turno.incluye(minutoDelDia(p.momento))),
-                      sinVehiculo: dia.entradas.sinVehiculo.filter((e) => turno.incluye(minutoDelDia(e.inicio))),
                       salidas: dia.entradas.salidas && dia.entradas.salidas.filter((p) => turno.incluye(minutoDelDia(p.momento))),
                     }}
                     rooms={rooms}
@@ -429,13 +427,9 @@ const detalle = (pasos: { vehiculo: 'auto' | 'moto' }[]) => {
   return pasos.length > 0 ? ` (${plural(pasos.length - motos, 'auto', 'autos')} y ${plural(motos, 'moto', 'motos')})` : '';
 };
 
-/** Vehículos que cruzaron la entrada contra habitaciones que se ocuparon en el mismo turno. */
+/** Cuántos vehículos entraron y salieron en el turno. Solo informa: no los compara con las habitaciones. */
 const ControlEntrada: React.FC<{ entradas: Entradas; ocupadas: number }> = ({ entradas, ocupadas }) => {
-  const { pasos, sinVehiculo, salidas } = entradas;
-  const sinPareja = pasos.filter((p) => p.resultado === 'a_revisar');
-  const enCurso = pasos.filter((p) => p.resultado === 'en_curso').length;
-  const sinImagen = pasos.filter((p) => p.resultado === 'sin_imagen').length;
-  const diferencias = sinPareja.length + sinVehiculo.length;
+  const { pasos, salidas } = entradas;
   return (
     <div className="px-3 lg:px-5 py-2 lg:py-4 border-b-2 border-[#DDD5BE] bg-[#FAF6EC] text-base lg:text-xl">
       <p className="lg:hidden font-bold">
@@ -448,29 +442,6 @@ const ControlEntrada: React.FC<{ entradas: Entradas; ocupadas: number }> = ({ en
       {salidas && (
         <p className="hidden lg:block font-black">
           {salidas.length === 1 ? 'Salió' : 'Salieron'} {plural(salidas.length, 'vehículo', 'vehículos')}{detalle(salidas)}
-        </p>
-      )}
-      {diferencias > 0 && (
-        <details className="mt-1 font-bold text-[#8A5A00]">
-          <summary className="cursor-pointer py-1">A revisar: {plural(diferencias, 'diferencia', 'diferencias')}</summary>
-          {sinPareja.length > 0 && (
-            <p className="mt-1">
-              {plural(sinPareja.length, 'vehículo entró y no se vio', 'vehículos entraron y no se vio')} ocupar una habitación
-              {' '}({sinPareja.map((p) => `${p.vehiculo} ${hora(p.momento)}`).join(', ')}).
-            </p>
-          )}
-          {sinVehiculo.length > 0 && (
-            <p className="mt-1">
-              Se ocupó sin que se viera entrar un vehículo
-              {' '}({sinVehiculo.map((e) => `Hab. ${dosCifras(e.habitacion)} ${hora(e.inicio)}`).join(', ')}).
-            </p>
-          )}
-        </details>
-      )}
-      {enCurso > 0 && <p className="mt-1 text-stone-600 text-base">{plural(enCurso, 'vehículo entró', 'vehículos entraron')} recién.</p>}
-      {sinImagen > 0 && (
-        <p className="mt-1 text-stone-600 text-base">
-          {plural(sinImagen, 'vehículo no se pudo', 'vehículos no se pudieron')} controlar: faltaba imagen de alguna cámara.
         </p>
       )}
     </div>
