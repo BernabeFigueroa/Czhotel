@@ -25,7 +25,7 @@ CLAVE = "x" * 40
 class AnalizadorFalso:
     estado = L
 
-    def procesar(self, imagen):
+    def procesar(self, imagen, abiertas=()):
         return {5: Lectura(imagen.momento, self.estado, "", None)}
 
 

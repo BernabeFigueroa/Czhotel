@@ -5,7 +5,8 @@ No abre ni cierra estadías: eso requiere varios minutos seguidos y es otra etap
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
 from statistics import median
@@ -13,7 +14,7 @@ from typing import Protocol
 
 import numpy as np
 
-from . import cortina
+from . import cortina, escena
 from .cocheras import Poligono, a_pixeles
 from .fuentes import Imagen
 from .objetos import Objeto
@@ -26,6 +27,7 @@ CONFIANZA_PERSONA = 0.40
 MEMORIA = timedelta(seconds=20)
 VISTAS_MINIMAS = 2     # veces que debe verse un vehículo dentro de MEMORIA
 MEDIDAS_MINIMAS = 2
+SIN_RECONOCER = timedelta(hours=2)  # cuánto se confía en que "se ve igual" sin volver a reconocer el vehículo
 MARGEN_COSTADO = 0.06   # parte del ancho que se mira a los costados de las cocheras
 
 
@@ -83,10 +85,12 @@ class Analizador:
         self._cocheras = cocheras
         self._detector = detector
         self._vistas: dict[int, deque[_Vista]] = {h: deque() for h in cocheras}
+        self._con_vehiculo: dict[int, tuple[np.ndarray, datetime]] = {}  # escena y última vez reconocido
         self._partes = _partir(cocheras)
         self._turno = 0
 
-    def procesar(self, imagen: Imagen) -> dict[int, Lectura]:
+    def procesar(self, imagen: Imagen, abiertas: Collection[int] = ()) -> dict[int, Lectura]:
+        """`abiertas`: habitaciones con una estadía en curso. En ellas un vehículo no desaparece si nada cambió."""
         alto, ancho = imagen.pixeles.shape[:2]
         contornos = {h: a_pixeles(p, ancho, alto) for h, p in self._cocheras.items()}
         y1 = min(c[:, 1].min() for c in contornos.values())
@@ -110,8 +114,28 @@ class Analizador:
                 max(vehiculos, key=lambda o: o.confianza).clase if vehiculos else None,
                 any(o.clase == "persona" and o.confianza >= CONFIANZA_PERSONA for o in adentro),
             )
-            lecturas[habitacion] = self._resumir(self._vistas[habitacion], vista)
+            lectura = self._resumir(self._vistas[habitacion], vista)
+            lecturas[habitacion] = self._sigue_igual(habitacion, imagen, lectura, vista, habitacion in abiertas)
         return lecturas
+
+    def _sigue_igual(self, habitacion: int, imagen: Imagen, lectura: Lectura, vista: _Vista, abierta: bool) -> Lectura:
+        vacia = lectura.estado in (Estado.LIBRE, Estado.REVISAR)
+        if vacia and not abierta:
+            self._con_vehiculo.pop(habitacion, None)
+        confirmado = lectura.vehiculo and vista.vehiculo
+        conocida = self._con_vehiculo.get(habitacion)
+        if not confirmado and not (vacia and conocida and imagen.momento - conocida[1] <= SIN_RECONOCER):
+            return lectura
+        actual = escena.rasgos(cortina.enderezar(imagen.pixeles, self._cocheras[habitacion]))
+        if confirmado:
+            self._con_vehiculo[habitacion] = actual, imagen.momento
+            return lectura
+        igual = escena.parecido(conocida[0], actual)
+        if igual < escena.IGUAL:
+            return lectura
+        if igual >= escena.CASI_IDENTICA:
+            self._con_vehiculo[habitacion] = actual, conocida[1]
+        return replace(lectura, estado=Estado.OCUPADA, motivo="el vehículo sigue en su lugar")
 
     @staticmethod
     def _resumir(vistas: deque[_Vista], nueva: _Vista) -> Lectura:

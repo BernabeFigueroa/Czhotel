@@ -225,10 +225,10 @@ class CasosPedidosTest(Simulacion):
 
 class AnalizadorFalso:
     def __init__(self):
-        self.estado = L
+        self.estado, self.vehiculo = L, None
 
-    def procesar(self, imagen):
-        return {5: Lectura(imagen.momento, self.estado, "", None)}
+    def procesar(self, imagen, abiertas=()):
+        return {5: Lectura(imagen.momento, self.estado, "", None, self.vehiculo)}
 
 
 class BaseTest(unittest.TestCase):
@@ -298,6 +298,19 @@ class BaseTest(unittest.TestCase):
             foto = archivos.leer_imagen(self.carpeta / "fotos" / nombre)
             self.assertAlmostEqual(foto[15, 15].mean(), brillo, delta=5)
             self.assertLess(foto.shape[0], 40)  # solo la cochera
+
+    def test_ver_el_auto_recien_al_levantar_la_cortina_no_gasta_la_foto_de_salida(self):
+        self.pasar(L, 1)
+        self.pasar(O, 10)
+        self.pasar(L, 0.1)  # se levanta la cortina...
+        self.analizador.vehiculo = "auto"
+        self.pasar(O, 0.2)  # ...y recién ahí se reconoce el auto
+        self.analizador.vehiculo = None
+        self.pasar(L, 5)
+        [e] = self.almacen.ultimas(10)
+        self.assertEqual(e.vehiculo, "auto")
+        for nombre, brillo in ((e.foto_inicio, 200), (e.foto_fin, 100)):
+            self.assertAlmostEqual(archivos.leer_imagen(self.carpeta / "fotos" / nombre)[15, 15].mean(), brillo, delta=5)
 
     def test_si_la_base_falla_reintenta(self):
         self.pasar(L, 1)
