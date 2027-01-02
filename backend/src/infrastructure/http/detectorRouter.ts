@@ -14,6 +14,7 @@ const envio = z.object({
   camaras: z.array(z.object({
     id: camara, habitaciones: z.array(habitacion).max(50), ultimaImagen: fecha.nullable(),
     imagenDesde: fecha.nullish(),
+    posicion: z.object({ estado: z.enum(['movida', 'distinta']), desde: fecha }).nullish(),
   })).min(1).max(50),
   estados: z.array(z.object({ habitacion, desde: fecha.nullable() })).max(200),
   estadias: z.array(z.object({

@@ -8,6 +8,7 @@ import { ControlEntradas, controlarEntradas, PasoEntrada } from '../../domain/co
 import { compararRegistros, Registrada } from '../../domain/compararRegistros';
 
 const TABLA_INEXISTENTE = '42P01';
+const COLUMNA_INEXISTENTE = '42703';
 const SENAL_RECIENTE_MIN = 3;
 const DIAS_FOTOS = 15;
 const MARGEN_IMAGEN_MS = 5 * 60_000;
@@ -68,7 +69,7 @@ export class PostgresCameraRepository implements ICameraRepository {
   }
 
   async sincronizar(datos: CameraSyncData): Promise<CameraRoomChange[]> {
-    return this.transaccion(async (db) => {
+    const cambios = await this.transaccion(async (db) => {
       // De a un envío por vez: un reintento no se cruza con el envío original.
       await db.query(`SELECT pg_advisory_xact_lock(hashtext('camaras_sincronizar'))`);
       const vigente = await this.guardarLatidos(db, datos);
@@ -87,6 +88,21 @@ export class PostgresCameraRepository implements ICameraRepository {
       }
       return cambios;
     });
+    await this.guardarPosiciones(datos);
+    return cambios;
+  }
+
+  /** Fuera de la transacción: si todavía no se crearon las columnas, el registro sigue igual. */
+  private async guardarPosiciones({ enviado, camaras }: CameraSyncData): Promise<void> {
+    try {
+      for (const c of camaras) {
+        await this.pool.query(
+          'UPDATE camara_latidos SET posicion = $2, posicion_desde = $3 WHERE camara = $1 AND enviado = $4',
+          [c.id, c.posicion?.estado ?? null, c.posicion?.desde ?? null, enviado]);
+      }
+    } catch (error: any) {
+      if (error.code !== COLUMNA_INEXISTENTE) throw error;
+    }
   }
 
   async guardarPasos(pasos: GatePass[]): Promise<void> {
@@ -152,7 +168,7 @@ export class PostgresCameraRepository implements ICameraRepository {
 
     const [latidos, estadias, turnos, ocupadas, cobertura, avisos, pasos, avisosConFoto] = await Promise.all([
       this.pool.query(
-        `SELECT l.camara, l.habitaciones, l.ultima_imagen, l.recibido,
+        `SELECT l.camara, l.habitaciones, l.ultima_imagen, l.recibido, to_jsonb(l) AS fila,
            ARRAY(SELECT habitacion_id FROM camara_habitaciones WHERE habitacion_id = ANY(l.habitaciones) ORDER BY 1) AS registro
          FROM camara_latidos l ORDER BY l.camara`),
       this.pool.query(
@@ -197,7 +213,9 @@ export class PostgresCameraRepository implements ICameraRepository {
         const reciente = (t: Date | null) => !!t && ahora.getTime() - t.getTime() < SENAL_RECIENTE_MIN * 60_000;
         const estado = !reciente(l.recibido) ? 'sin_conexion' : !reciente(l.ultima_imagen) ? 'sin_imagen' : 'funciona';
         const ultima = estado === 'sin_conexion' ? l.recibido : l.ultima_imagen;
-        return { id: l.camara, habitaciones: l.habitaciones, estado, desde: estado === 'funciona' ? null : ultima, llevaRegistroDe: l.registro };
+        return { id: l.camara, habitaciones: l.habitaciones, estado, desde: estado === 'funciona' ? null : ultima, llevaRegistroDe: l.registro,
+          // Por jsonb, para que funcione aunque todavía falten las columnas.
+          posicion: estado === 'funciona' && l.fila.posicion ? { estado: l.fila.posicion, desde: new Date(l.fila.posicion_desde) } : null };
       }),
       // Lo cobra el turno en que se van, así que también decide el día.
       estadias: detectadas.filter((e) => (e.fin ?? ahora) >= desde && (e.fin ?? ahora) < hasta)

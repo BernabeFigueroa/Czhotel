@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS camara_latidos (
     recibido TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Aviso de cámara movida ('movida' o 'distinta'). Nulo si está en su lugar.
+ALTER TABLE camara_latidos ADD COLUMN IF NOT EXISTS posicion VARCHAR(10) NULL;
+ALTER TABLE camara_latidos ADD COLUMN IF NOT EXISTS posicion_desde TIMESTAMPTZ NULL;
+
 -- Períodos en que cada cámara tuvo imagen. Sin imagen no se puede decir que algo no se detectó.
 CREATE TABLE IF NOT EXISTS camara_cobertura (
     camara VARCHAR(50) NOT NULL,

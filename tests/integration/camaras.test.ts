@@ -284,6 +284,25 @@ describe.skipIf(!esLocal)('Registro por cámaras', () => {
     expect(await filas('SELECT cual FROM camara_fotos')).toEqual([{ cual: 'fin' }]);
   });
 
+  it('avisa si una cámara se movió, aunque falten las columnas', async () => {
+    const latido = (posicion?: any, extra = {}) => ok({
+      camaras: [{ id: 'A', habitaciones: [5, 6], ultimaImagen: new Date().toISOString(), posicion, ...extra }] });
+    const leer = async () => (await camaras.controlDelDia('2026-12-20')).camaras[0];
+    await latido({ estado: 'movida', desde: hora(10) });
+    expect(await leer()).toMatchObject({ estado: 'funciona', posicion: { estado: 'movida', desde: new Date(hora(10)) } });
+    await latido({ estado: 'distinta', desde: hora(10) }, { ultimaImagen: hora(0) });
+    expect(await leer()).toMatchObject({ estado: 'sin_imagen', posicion: null }); // primero, que vuelva la imagen
+    await latido(null);
+    expect((await leer()).posicion).toBeNull();
+    await latido({ estado: 'movida', desde: hora(10) });
+    await latido(); // un detector anterior no la manda
+    expect((await leer()).posicion).toBeNull();
+
+    await pool.query('ALTER TABLE camara_latidos DROP COLUMN posicion, DROP COLUMN posicion_desde');
+    await latido({ estado: 'movida', desde: hora(10) });
+    expect(await leer()).toMatchObject({ estado: 'funciona', posicion: null });
+  });
+
   it('muestra la foto de la persona vista en una cochera vacía', async () => {
     t0 = new Date('2026-12-20T07:00:00-03:00').getTime();
     const id = randomUUID();

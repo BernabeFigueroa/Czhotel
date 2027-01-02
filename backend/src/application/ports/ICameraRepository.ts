@@ -27,12 +27,20 @@ export interface CameraWarning {
   estadiaId: string | null;
 }
 
+/** 'movida': las marcas ya no coinciden y no se lee. 'distinta': no se parece a otros días a esa hora. */
+export interface CameraPosition {
+  estado: 'movida' | 'distinta';
+  desde: Date;
+}
+
 export interface CameraHeartbeat {
   id: string;
   habitaciones: number[];
   ultimaImagen: Date | null;
   /** Desde cuándo tiene imagen sin cortes. */
   imagenDesde?: Date | null;
+  /** Nulo si está en su lugar. */
+  posicion?: CameraPosition | null;
 }
 
 export interface CameraSyncData {
@@ -59,6 +67,8 @@ export interface CameraStatus {
   estado: 'funciona' | 'sin_imagen' | 'sin_conexion';
   /** Última señal buena, si no está funcionando. */
   desde: Date | null;
+  /** Solo si tiene imagen y no está en su lugar. */
+  posicion: CameraPosition | null;
   /** Habitaciones cuyo registro depende de esta cámara. */
   llevaRegistroDe: number[];
 }
