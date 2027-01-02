@@ -45,6 +45,7 @@ class Lectura:
     motivo: str
     tapado: float | None
     vehiculo: str | None = None
+    persona: bool = False  # se la ve en esta misma imagen
 
 
 class Detector(Protocol):
@@ -148,7 +149,7 @@ class Analizador:
         vehiculos = [v.vehiculo for v in vistas if v.vehiculo]
         vehiculo = max(set(vehiculos), key=vehiculos.count) if len(vehiculos) >= VISTAS_MINIMAS else None
         estado, motivo = decidir(tapado, vehiculo, any(v.persona for v in vistas))
-        return Lectura(nueva.momento, estado, motivo, tapado, vehiculo)
+        return Lectura(nueva.momento, estado, motivo, tapado, vehiculo, nueva.persona)
 
 
 def _partir(cocheras: dict[int, Poligono]) -> list[list[int]]:

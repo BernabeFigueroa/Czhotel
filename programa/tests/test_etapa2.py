@@ -86,6 +86,17 @@ class CortinaTest(unittest.TestCase):
         pixeles[150:180, 50:150] = 190            # piso claro
         self.assertAlmostEqual(self.medir(pixeles), 36 / 160, delta=0.05)
 
+    def test_farol_que_iguala_la_pared_con_la_cortina_alta(self):
+        """La 14 y la 15 el 1/1 a las 20:30, vacías: misma luz en tela y pared, y solo cambia el color."""
+        pared = (88, 112, 136)
+        for tela in ((118, 114, 112), (85, 60, 215)):  # gris y roja
+            pixeles = np.full((200, 200, 3), 60, np.uint8)
+            pixeles[20:180, 50:150] = pared
+            pixeles[20:56, 50:150] = tela
+            pixeles[160:180, 50:150] = (120, 160, 200)
+            with self.subTest(tela):
+                self.assertAlmostEqual(self.medir(pixeles), 36 / 160, delta=0.05)
+
     def test_interior_iluminado_de_noche_sigue_siendo_cortina_alta(self):
         self.assertLess(self.medir(self.de_noche(1.0, tela_pareja=False)), 0.33)
 

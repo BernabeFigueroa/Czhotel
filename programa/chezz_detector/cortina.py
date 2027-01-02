@@ -7,6 +7,10 @@ claro. Los bordes de adentro (paredes, piso, autos) no cruzan el ancho completo.
 De noche el farol ilumina la cortina baja y deja una franja de sombra arriba, que
 parece el borde de una cortina enrollada. Se la reconoce porque debajo hay tela: es
 pareja de lado a lado y la luz se apaga hacia el piso. Un interior abierto no.
+
+También de noche, el farol de adentro puede dejar la pared con la misma luz que la
+cortina alta, y el borde desaparece. Lo que no se iguala es el color, así que un
+cambio de color que cruza todo el ancho vale más que cualquier línea de luz.
 """
 from __future__ import annotations
 
@@ -34,6 +38,10 @@ TELA_LISA = 0.12       # diferencia de luz máxima, a lo ancho y a lo alto, de u
 TELA_APAGADA = 0.85    # luz que queda abajo respecto de la de arriba: hasta acá es tela
 COLOR_MINIMO = 5.0     # cuánto se aparta del gris la cortina para poder usar su color
 COLOR_QUEDA = 0.4      # si más abajo queda menos color que esto, ahí ya no hay cortina
+BORDE_COLOR = 13.0     # cambio de color del borde de una cortina roja; la luz del farol sobre la tela llega a 10
+BORDE_COLOR_GRIS = 6.0  # lo mismo para una cortina gris, si además debajo todo es cálido
+TONO_GRIS, TONO_CALIDO = -1.0, -8.0  # azul menos rojo: la tela gris queda arriba del primero; la pared iluminada, debajo del segundo
+COLOR_DESDE, COLOR_HASTA = 22, 115  # filas donde se busca ese cambio
 INTERIOR_CLARO = 0.89  # desde acá es un interior; entre las dos no se puede saber
 
 
@@ -61,6 +69,9 @@ def medir(pixeles: np.ndarray, poligono: Poligono) -> Cortina:
     frente = cv2.cvtColor(derecho, cv2.COLOR_BGR2GRAY).astype(np.float32)
     if frente.mean() < LUZ_MINIMA:
         return Cortina(None, "imagen muy oscura")
+    borde_color = _borde_por_color(derecho)
+    if borde_color is not None:
+        return Cortina(borde_color / ALTO)
     puntaje = np.minimum(_lineas(frente), SALTO_CLARO)
     if puntaje.max() < SALTO_MINIMO:
         return Cortina(None, "no se distingue el borde de la cortina")
@@ -84,6 +95,21 @@ def medir(pixeles: np.ndarray, poligono: Poligono) -> Cortina:
         if fin is not None:
             return Cortina(fin / ALTO)
     return Cortina(borde / ALTO)
+
+
+def _borde_por_color(derecho: np.ndarray) -> int | None:
+    """Fila donde la tela deja paso a un interior de otro color. None si el color no alcanza para saberlo."""
+    tonos = cv2.GaussianBlur(derecho, (0, 0), 1.5).astype(np.float32) + 4
+    azul, verde, rojo = cv2.split(tonos / tonos.sum(axis=2, keepdims=True) * 100)
+    tono = azul - rojo
+    cambio = np.maximum(_lineas(tono), _lineas(2 * verde - azul - rojo))[COLOR_DESDE:COLOR_HASTA]
+    borde = COLOR_DESDE + int(np.argmax(cambio))
+    if cambio.max() >= BORDE_COLOR:
+        return borde
+    arriba = np.median(tono[max(borde - 20, 3):borde - 6, 10:-10])
+    debajo = np.median(tono[borde + 8:borde + 28, 10:-10])
+    es_gris = arriba >= TONO_GRIS and debajo <= TONO_CALIDO
+    return borde if es_gris and cambio.max() >= BORDE_COLOR_GRIS else None
 
 
 def _es_pareja(frente: np.ndarray, borde: int) -> bool:

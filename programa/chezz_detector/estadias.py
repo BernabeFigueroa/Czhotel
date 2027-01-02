@@ -55,6 +55,7 @@ class Aviso:
     inicio: datetime
     fin: datetime
     estadia_id: str | None = None  # si después se abrió una estadía, el aviso queda explicado
+    foto: str | None = None  # nombre del archivo
     id: str = field(default_factory=_id)
 
 
