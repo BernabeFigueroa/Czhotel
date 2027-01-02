@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS avisos (
     inicio TEXT NOT NULL,
     fin TEXT NOT NULL,
     estadia_id TEXT,
+    foto TEXT,
     version INTEGER NOT NULL DEFAULT 1,
     version_enviada INTEGER NOT NULL DEFAULT 0
 );
@@ -72,6 +73,8 @@ class Almacen:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(ESQUEMA)
+        if "foto" not in {c["name"] for c in self._db.execute("PRAGMA table_info(avisos)")}:
+            self._db.execute("ALTER TABLE avisos ADD COLUMN foto TEXT")  # base creada por una versión anterior
 
     def cerrar(self) -> None:
         self._db.close()
@@ -87,7 +90,8 @@ class Almacen:
             }
         else:
             tabla = "avisos"
-            valores = {"inicio": _texto(dato.inicio), "fin": _texto(dato.fin), "estadia_id": dato.estadia_id}
+            valores = {"inicio": _texto(dato.inicio), "fin": _texto(dato.fin), "estadia_id": dato.estadia_id,
+                       "foto": dato.foto}
         valores = {"id": dato.id, "camara": camara, "habitacion": dato.habitacion, **valores}
         cambios = ", ".join(f"{c} = excluded.{c}" for c in valores if c != "id")
         with self._db:
@@ -118,7 +122,7 @@ class Almacen:
     def avisos_sin_explicar(self, cantidad: int) -> list[Aviso]:
         filas = self._db.execute("SELECT * FROM avisos WHERE estadia_id IS NULL ORDER BY inicio DESC LIMIT ?",
                                  (cantidad,))
-        return [Aviso(f["habitacion"], _fecha(f["inicio"]), _fecha(f["fin"]), None, f["id"]) for f in filas]
+        return [Aviso(f["habitacion"], _fecha(f["inicio"]), _fecha(f["fin"]), None, f["foto"], f["id"]) for f in filas]
 
     def pendientes(self, tabla: str) -> list[dict]:
         self._validar(tabla)
@@ -132,11 +136,12 @@ class Almacen:
                              (version, dato_id))
 
     def fotos_pendientes(self) -> list[tuple[str, str, str]]:
-        """Fotos sin enviar de estadías que el sistema ya conoce: (estadía, inicio o fin, archivo)."""
+        """Fotos sin enviar de lo que el sistema ya conoce: (estadía o aviso, inicio, fin o aviso, archivo)."""
         return [tuple(f) for f in self._db.execute('''
             SELECT id, cual, archivo FROM (
                 SELECT id, inicio, version_enviada, 'inicio' AS cual, foto_inicio AS archivo FROM estadias
-                UNION ALL SELECT id, inicio, version_enviada, 'fin', foto_fin FROM estadias)
+                UNION ALL SELECT id, inicio, version_enviada, 'fin', foto_fin FROM estadias
+                UNION ALL SELECT id, inicio, version_enviada, 'aviso', foto FROM avisos)
             WHERE archivo IS NOT NULL AND version_enviada > 0
               AND archivo NOT IN (SELECT archivo FROM fotos_enviadas) ORDER BY inicio''')]
 

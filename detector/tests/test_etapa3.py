@@ -225,10 +225,10 @@ class CasosPedidosTest(Simulacion):
 
 class AnalizadorFalso:
     def __init__(self):
-        self.estado, self.vehiculo = L, None
+        self.estado, self.vehiculo, self.persona = L, None, False
 
     def procesar(self, imagen, abiertas=()):
-        return {5: Lectura(imagen.momento, self.estado, "", None, self.vehiculo)}
+        return {5: Lectura(imagen.momento, self.estado, "", None, self.vehiculo, self.persona)}
 
 
 class BaseTest(unittest.TestCase):
@@ -311,6 +311,30 @@ class BaseTest(unittest.TestCase):
         self.assertEqual(e.vehiculo, "auto")
         for nombre, brillo in ((e.foto_inicio, 200), (e.foto_fin, 100)):
             self.assertAlmostEqual(archivos.leer_imagen(self.carpeta / "fotos" / nombre)[15, 15].mean(), brillo, delta=5)
+
+    def test_guarda_una_foto_de_la_persona_en_el_momento_en_que_se_la_ve(self):
+        self.pasar(L, 1)
+        self.pasar(Estado.REVISAR, 0.1)  # el estado dura unos segundos más que la persona
+        self.assertIsNone(self.almacen.avisos_sin_explicar(10)[0].foto)
+        self.analizador.persona = True
+        self.pasar(Estado.REVISAR, 1)
+        self.assertEqual(len(list((self.carpeta / "fotos").glob("*-aviso.jpg"))), 1)
+        [aviso] = self.almacen.avisos_sin_explicar(10)
+        self.assertEqual(aviso.foto, f"{aviso.id}-aviso.jpg")
+
+    def test_abre_una_base_de_la_version_anterior(self):
+        vieja = sqlite3.connect(self.carpeta / "vieja.db")
+        vieja.executescript("""CREATE TABLE avisos (id TEXT PRIMARY KEY, camara TEXT NOT NULL, habitacion INTEGER NOT NULL,
+            inicio TEXT NOT NULL, fin TEXT NOT NULL, estadia_id TEXT, version INTEGER NOT NULL DEFAULT 1,
+            version_enviada INTEGER NOT NULL DEFAULT 0);
+            INSERT INTO avisos (id, camara, habitacion, inicio, fin)
+            VALUES ('a', 'A', 5, '2027-01-01T10:00:00+00:00', '2027-01-01T10:01:00+00:00');""")
+        vieja.close()
+        for _ in range(2):
+            almacen = Almacen(self.carpeta / "vieja.db")
+            self.assertIsNone(almacen.avisos_sin_explicar(10)[0].foto)
+            self.assertEqual(almacen.fotos_pendientes(), [])
+            almacen.cerrar()
 
     def test_si_la_base_falla_reintenta(self):
         self.pasar(L, 1)

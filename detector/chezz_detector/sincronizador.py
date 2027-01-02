@@ -177,7 +177,8 @@ class Sincronizador:
             except FileNotFoundError:
                 pass  # ya se borró por antigüedad
             except ErrorEnvio as error:
-                if error.codigo not in (400, 413):
+                # 409: el sistema ya no tiene esa estadía (se borró a mano). Sin esto trabaría las fotos que siguen.
+                if error.codigo not in (400, 409, 413):
                     raise
                 log.error("El sistema no aceptó la foto %s: %s", archivo, error)
             almacen.marcar_foto(archivo)

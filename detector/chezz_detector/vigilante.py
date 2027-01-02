@@ -61,6 +61,8 @@ class Vigilante:
                 # Solo al abrir y al cerrar: otro aviso no debe gastar la foto del cambio que se está confirmando.
                 if isinstance(cambio, Estadia) and (cambio.fin or cambio is not anterior):
                     self._guardar_foto(cambio)
+                elif isinstance(cambio, Aviso) and lectura.persona and not cambio.foto:
+                    self._foto_persona(cambio, imagen)
                 self._sin_guardar[cambio.id] = cambio
             self._guardar_pendientes()
             self._anotar(seguidor)
@@ -86,18 +88,26 @@ class Vigilante:
                 log.error("HAB %d: no se pudo guardar, se reintenta: %s", dato.habitacion, error)
                 return  # en orden: el cierre de una estadía va antes que la siguiente apertura
 
+    def _foto_persona(self, aviso: Aviso, imagen: Imagen) -> None:
+        if self._fotos:
+            aviso.foto = self._escribir(aviso, "aviso", foto_cochera(imagen.pixeles, self._marcadas[aviso.habitacion]))
+
     def _guardar_foto(self, estadia: Estadia) -> None:
         pixeles = self._foto_cambio.pop(estadia.habitacion, None)
         if pixeles is None or not self._fotos:
             return
         cual = "fin" if estadia.fin else "inicio"
-        nombre = f"{estadia.id}-{cual}.jpg"
+        if nombre := self._escribir(estadia, cual, pixeles):
+            setattr(estadia, f"foto_{cual}", nombre)
+
+    def _escribir(self, dato: Estadia | Aviso, cual: str, pixeles: np.ndarray) -> str | None:
+        nombre = f"{dato.id}-{cual}.jpg"
         try:
             archivos.guardar_jpg(self._fotos / nombre, pixeles)
         except OSError as error:
-            log.error("HAB %d: no se pudo guardar la foto: %s", estadia.habitacion, error)
-            return
-        setattr(estadia, f"foto_{cual}", nombre)
+            log.error("HAB %d: no se pudo guardar la foto: %s", dato.habitacion, error)
+            return None
+        return nombre
 
     def _anotar(self, seguidor: Seguidor) -> None:
         estadia = seguidor.abierta

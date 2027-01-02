@@ -26,7 +26,7 @@ class AnalizadorFalso:
     estado = L
 
     def procesar(self, imagen, abiertas=()):
-        return {5: Lectura(imagen.momento, self.estado, "", None)}
+        return {5: Lectura(imagen.momento, self.estado, "", None, persona=self.estado is Estado.REVISAR)}
 
 
 class EnvioTest(unittest.TestCase):
@@ -113,6 +113,27 @@ class EnvioTest(unittest.TestCase):
         self.enviar()
         estadia = self.almacen.ultimas(1)[0].id
         self.assertEqual(self.fotos_recibidas, [(estadia, "inicio", b"\xff\xd8"), (estadia, "fin", b"\xff\xd8")])
+
+    def test_envia_la_foto_de_la_persona_aunque_se_haya_borrado_una_estadia(self):
+        self.pasar(L, 1)
+        self.pasar(O, 6)
+        self.pasar(L, 4)
+        self.pasar(Estado.REVISAR, 1)
+        rechazadas = []
+
+        def recibir(dato_id, cual, jpg):
+            if cual != "aviso":
+                rechazadas.append(cual)
+                raise ErrorEnvio("no existe", 409)  # se borró a mano en el sistema
+            self.fotos_recibidas.append(dato_id)
+
+        self.envio._enviar_foto = recibir
+        self.tablero.cambio.clear()
+        with self.assertLogs("chezz_detector.sincronizador", "ERROR"):
+            self.enviar()
+        self.assertEqual(rechazadas, ["inicio", "fin"])
+        self.assertEqual(self.fotos_recibidas, [self.almacen.avisos_sin_explicar(1)[0].id])
+        self.assertEqual(self.almacen.fotos_pendientes(), [])
 
     def test_foto_rechazada_o_borrada_no_traba_el_envio(self):
         self.pasar(L, 1)
