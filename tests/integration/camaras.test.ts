@@ -284,6 +284,43 @@ describe.skipIf(!esLocal)('Registro por cámaras', () => {
     expect(await filas('SELECT cual FROM camara_fotos')).toEqual([{ cual: 'fin' }]);
   });
 
+  it('muestra la foto de la persona vista en una cochera vacía', async () => {
+    t0 = new Date('2026-12-20T07:00:00-03:00').getTime();
+    const id = randomUUID();
+    const aviso = { id, version: 1, camara: 'A', habitacion: 6, inicio: hora(10), fin: hora(11), estadiaId: null };
+    const leer = async () => (await camaras.controlDelDia('2026-12-20')).avisos;
+    expect((await subirFoto(id, 'aviso')).status).toBe(409);
+    await ok({ avisos: [aviso] });
+    expect(await leer()).toMatchObject([{ id, habitacion: 6, conFoto: false }]);
+    expect((await subirFoto(id, 'aviso')).status).toBe(200);
+    expect((await subirFoto(id, 'aviso')).status).toBe(200);
+    await pool.query('UPDATE camara_fotos_avisos SET tomada = NOW()');
+    expect((await fetch(`${base}/api/estela/fotos/${id}/aviso`)).status).toBe(401);
+    const foto = await fetch(`${base}/api/estela/fotos/${id}/aviso`, { headers: { Cookie: await cookie() } });
+    expect(Buffer.from(await foto.arrayBuffer())).toEqual(JPG);
+    await pool.query(`UPDATE camara_fotos_avisos SET tomada = NOW() - INTERVAL '15 days 1 minute'`);
+    expect(await camaras.leerFoto(id, 'aviso')).toBeNull();
+    await camaras.borrarFotosVencidas();
+    expect(await filas('SELECT 1 FROM camara_fotos_avisos')).toHaveLength(0);
+
+    await pool.query('DROP TABLE camara_fotos_avisos'); // publicado antes de crear la tabla
+    expect(await leer()).toMatchObject([{ id, conFoto: false }]);
+    expect((await subirFoto(id, 'aviso')).status).toBe(409);
+    await camaras.borrarFotosVencidas();
+  });
+
+  it('una estadía que cruza las 07:00 se cobra el día en que se va', async () => {
+    t0 = new Date('2026-12-20T07:00:00-03:00').getTime();
+    await ok({ estadias: [estadia(-60, 30), estadia(1380, 1500, { habitacion: 6 })] });
+    const dia = async (fecha: string) => {
+      const d = await camaras.controlDelDia(fecha);
+      return [d.estadias.map((e) => e.habitacion), d.ocupaciones.map((o) => o.toISOString())];
+    };
+    expect(await dia('2026-12-19')).toEqual([[], [hora(-60)]]);
+    expect(await dia('2026-12-20')).toEqual([[5], [hora(1380)]]);
+    expect(await dia('2026-12-21')).toEqual([[6], []]);
+  });
+
   it('compara cada habitación con su switch y avisa si falla la cámara', async () => {
     const fecha = '2026-12-20';
     t0 = new Date(`${fecha}T07:00:00-03:00`).getTime();
@@ -356,7 +393,7 @@ describe.skipIf(!esLocal)('Registro por cámaras', () => {
   });
 
   it('sin las tablas nuevas, los switch siguen registrando', async () => {
-    await pool.query('DROP TABLE camara_fotos, camara_cobertura, camara_avisos, camara_latidos, camara_estadias, camara_habitaciones');
+    await pool.query('DROP TABLE camara_fotos_avisos, camara_fotos, camara_cobertura, camara_avisos, camara_latidos, camara_estadias, camara_habitaciones');
     const { tuyaDeviceId } = (await rooms.findById(5))!;
     await tuya.execute(tuyaDeviceId, true, Date.now());
     expect((await rooms.findById(5))?.estadoActual).toBe('OCUPADA');

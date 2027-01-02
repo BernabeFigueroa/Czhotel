@@ -99,27 +99,47 @@ export class PostgresCameraRepository implements ICameraRepository {
     });
   }
 
-  async guardarFoto(estadiaId: string, cual: CuandoFoto, jpg: Buffer): Promise<boolean> {
+  async guardarFoto(id: string, cual: CuandoFoto, jpg: Buffer): Promise<boolean> {
+    if (cual === 'aviso') return this.guardarFotoAviso(id, jpg);
     const res = await this.pool.query(
       `INSERT INTO camara_fotos (estadia_id, cual, tomada, jpg)
        SELECT id, $2::text, CASE WHEN $2::text = 'fin' THEN COALESCE(fin, NOW()) ELSE inicio END, $3 FROM camara_estadias WHERE id = $1
        ON CONFLICT (estadia_id, cual) DO UPDATE SET jpg = EXCLUDED.jpg RETURNING 1`,
-      [estadiaId, cual, jpg]);
+      [id, cual, jpg]);
     return res.rows.length > 0;
   }
 
-  async leerFoto(estadiaId: string, cual: CuandoFoto): Promise<Buffer | null> {
+  private async guardarFotoAviso(id: string, jpg: Buffer): Promise<boolean> {
+    try {
+      const res = await this.pool.query(
+        `INSERT INTO camara_fotos_avisos (aviso_id, tomada, jpg) SELECT id, inicio, $2 FROM camara_avisos WHERE id = $1
+         ON CONFLICT (aviso_id) DO UPDATE SET jpg = EXCLUDED.jpg RETURNING 1`, [id, jpg]);
+      return res.rows.length > 0;
+    } catch (error: any) {
+      if (error.code === TABLA_INEXISTENTE) return false; // falta crearla: el detector sigue con las demás fotos
+      throw error;
+    }
+  }
+
+  async leerFoto(id: string, cual: CuandoFoto): Promise<Buffer | null> {
+    if (cual === 'aviso') {
+      const foto = await this.pool.query(
+        'SELECT jpg FROM camara_fotos_avisos WHERE aviso_id = $1 AND tomada > NOW() - make_interval(days => $2)', [id, DIAS_FOTOS]);
+      return foto.rows[0]?.jpg ?? null;
+    }
     const res = await this.pool.query(
       `SELECT jpg FROM camara_fotos WHERE estadia_id = $1 AND cual = $2 AND tomada > NOW() - make_interval(days => $3)`,
-      [estadiaId, cual, DIAS_FOTOS]);
+      [id, cual, DIAS_FOTOS]);
     return res.rows[0]?.jpg ?? null;
   }
 
   async borrarFotosVencidas(): Promise<void> {
-    try {
-      await this.pool.query('DELETE FROM camara_fotos WHERE tomada <= NOW() - make_interval(days => $1)', [DIAS_FOTOS]);
-    } catch (error: any) {
-      if (error.code !== TABLA_INEXISTENTE) throw error;
+    for (const tabla of ['camara_fotos', 'camara_fotos_avisos']) {
+      try {
+        await this.pool.query(`DELETE FROM ${tabla} WHERE tomada <= NOW() - make_interval(days => $1)`, [DIAS_FOTOS]);
+      } catch (error: any) {
+        if (error.code !== TABLA_INEXISTENTE) throw error;
+      }
     }
   }
 
@@ -130,7 +150,7 @@ export class PostgresCameraRepository implements ICameraRepository {
     // Un día de margen a cada lado, para no cortar lo que cruza las 07:00.
     const rango = [new Date(desde.getTime() - 86_400_000), new Date(hasta.getTime() + 86_400_000)];
 
-    const [latidos, estadias, turnos, ocupadas, cobertura, avisos, pasos] = await Promise.all([
+    const [latidos, estadias, turnos, ocupadas, cobertura, avisos, pasos, avisosConFoto] = await Promise.all([
       this.pool.query(
         `SELECT l.camara, l.habitaciones, l.ultima_imagen, l.recibido,
            ARRAY(SELECT habitacion_id FROM camara_habitaciones WHERE habitacion_id = ANY(l.habitaciones) ORDER BY 1) AS registro
@@ -151,9 +171,10 @@ export class PostgresCameraRepository implements ICameraRepository {
          AND turno_actual_inicio < $1 AND id NOT IN (SELECT habitacion_id FROM camara_habitaciones)`, [rango[1]]),
       this.pool.query('SELECT camara, desde, hasta, habitaciones FROM camara_cobertura WHERE desde < $2 AND hasta > $1', rango),
       this.pool.query(
-        `SELECT habitacion_id AS habitacion, inicio, fin FROM camara_avisos
+        `SELECT id, habitacion_id AS habitacion, inicio, fin FROM camara_avisos
          WHERE estadia_id IS NULL AND inicio >= $1 AND inicio < $2 ORDER BY inicio DESC`, [desde, hasta]),
       this.leerPasos(rango),
+      this.leerAvisosConFoto(rango),
     ]);
 
     const conCamara = new Set<number>(cobertura.rows.flatMap((c) => c.habitaciones));
@@ -178,13 +199,27 @@ export class PostgresCameraRepository implements ICameraRepository {
         const ultima = estado === 'sin_conexion' ? l.recibido : l.ultima_imagen;
         return { id: l.camara, habitaciones: l.habitaciones, estado, desde: estado === 'funciona' ? null : ultima, llevaRegistroDe: l.registro };
       }),
-      estadias: detectadas.filter((e) => e.inicio >= desde && e.inicio < hasta)
+      // Lo cobra el turno en que se van, así que también decide el día.
+      estadias: detectadas.filter((e) => (e.fin ?? ahora) >= desde && (e.fin ?? ahora) < hasta)
         .sort((a, b) => a.inicio.getTime() - b.inicio.getTime()),
+      ocupaciones: detectadas.map((e) => e.inicio).filter((inicio) => inicio >= desde && inicio < hasta),
       comparaciones: compararRegistros(detectadas, registradas, tuvoImagen, ahora)
         .filter((c) => c.inicio >= desde && c.inicio < hasta),
       entradas: this.controlarEntradas(pasos, detectadas, latidos.rows, cobertura.rows, desde, hasta, ahora),
-      avisos: avisos.rows,
+      avisos: avisos.rows.map((a) => ({ ...a, conFoto: avisosConFoto.has(a.id) })),
     };
+  }
+
+  private async leerAvisosConFoto(rango: Date[]): Promise<Set<string>> {
+    try {
+      const res = await this.pool.query(
+        `SELECT aviso_id FROM camara_fotos_avisos
+         WHERE tomada >= $1 AND tomada < $2 AND tomada > NOW() - make_interval(days => $3)`, [...rango, DIAS_FOTOS]);
+      return new Set(res.rows.map((f) => f.aviso_id));
+    } catch (error: any) {
+      if (error.code === TABLA_INEXISTENTE) return new Set();
+      throw error;
+    }
   }
 
   /** Null si todavía no se creó la tabla: el resto de la sección funciona igual. */

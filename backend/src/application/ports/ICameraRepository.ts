@@ -1,7 +1,8 @@
 import { Comparacion, Detectada } from '../../domain/compararRegistros';
 import { ControlEntradas } from '../../domain/controlarEntradas';
 
-export type CuandoFoto = 'inicio' | 'fin';
+/** 'aviso': la persona vista en una cochera vacía. */
+export type CuandoFoto = 'inicio' | 'fin' | 'aviso';
 
 export interface CameraStay {
   id: string;
@@ -74,13 +75,15 @@ export interface GatePass {
 export interface DayControl {
   fecha: string;
   camaras: CameraStatus[];
-  /** Lo que vieron las cámaras, por hora de entrada. */
+  /** Lo que se cobra ese día: cuenta la hora de salida, o la actual si sigue en curso. */
   estadias: DetectadaConFotos[];
+  /** Hora de entrada de lo que se ocupó ese día, para mostrar junto a los vehículos que entraron. */
+  ocupaciones: Date[];
   comparaciones: Comparacion<DetectadaConFotos>[];
   /** Vehículos que entraron y salieron, contra las habitaciones que se ocuparon. Null si no se cuentan. */
   entradas: ControlEntradas | null;
   /** Personas vistas en una cochera vacía, sin estadía que lo explique. */
-  avisos: { habitacion: number; inicio: Date; fin: Date }[];
+  avisos: { id: string; habitacion: number; inicio: Date; fin: Date; conFoto: boolean }[];
 }
 
 export interface ICameraRepository {
@@ -88,9 +91,9 @@ export interface ICameraRepository {
   usaCamara(habitacionId: number): Promise<boolean>;
   sincronizar(datos: CameraSyncData): Promise<CameraRoomChange[]>;
   guardarPasos(pasos: GatePass[]): Promise<void>;
-  /** Devuelve false si la estadía todavía no llegó. */
-  guardarFoto(estadiaId: string, cual: CuandoFoto, jpg: Buffer): Promise<boolean>;
-  leerFoto(estadiaId: string, cual: CuandoFoto): Promise<Buffer | null>;
+  /** Devuelve false si la estadía o el aviso no existe. */
+  guardarFoto(id: string, cual: CuandoFoto, jpg: Buffer): Promise<boolean>;
+  leerFoto(id: string, cual: CuandoFoto): Promise<Buffer | null>;
   borrarFotosVencidas(): Promise<void>;
   /** Día operativo: de 07:00 a 07:00, igual que la planilla. */
   controlDelDia(fecha: string): Promise<DayControl>;

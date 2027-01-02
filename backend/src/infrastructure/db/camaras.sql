@@ -72,3 +72,10 @@ CREATE TABLE IF NOT EXISTS camara_fotos (
     PRIMARY KEY (estadia_id, cual)
 );
 CREATE INDEX IF NOT EXISTS idx_camara_fotos_tomada ON camara_fotos(tomada);
+
+-- Foto de la persona vista en una cochera vacía. También se borra sola a los 15 días.
+CREATE TABLE IF NOT EXISTS camara_fotos_avisos (
+    aviso_id UUID PRIMARY KEY REFERENCES camara_avisos(id) ON DELETE CASCADE,
+    tomada TIMESTAMPTZ NOT NULL,
+    jpg BYTEA NOT NULL
+);

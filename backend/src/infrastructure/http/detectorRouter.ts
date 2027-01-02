@@ -46,7 +46,7 @@ export function createDetectorRouter(camaras: ICameraRepository, sse: SSEBroadca
 
   router.put('/fotos/:id/:cual', express.raw({ type: 'image/jpeg', limit: '300kb' }), async (req, res) => {
     const id = z.string().uuid().safeParse(req.params.id);
-    const cual = z.enum(['inicio', 'fin']).safeParse(req.params.cual);
+    const cual = z.enum(['inicio', 'fin', 'aviso']).safeParse(req.params.cual);
     const jpg = req.body;
     if (!id.success || !cual.success || !Buffer.isBuffer(jpg) || jpg[0] !== 0xff || jpg[1] !== 0xd8) {
       return res.status(400).json({ error: 'Foto inválida' });

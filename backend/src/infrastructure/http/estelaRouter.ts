@@ -64,7 +64,7 @@ export function createEstelaRouter(camaras: ICameraRepository, clave: string, co
 
   router.get('/fotos/:id/:cual', async (req, res) => {
     const id = z.string().uuid().safeParse(req.params.id);
-    const cual = z.enum(['inicio', 'fin']).safeParse(req.params.cual);
+    const cual = z.enum(['inicio', 'fin', 'aviso']).safeParse(req.params.cual);
     if (!id.success || !cual.success) return res.status(400).end();
     try {
       const jpg = await camaras.leerFoto(id.data, cual.data as CuandoFoto);
