@@ -37,7 +37,9 @@ interface RegistroDelDia {
   estadias: Estadia[];
   /** Null o ausente si todavía no se cuentan los vehículos de la entrada. */
   entradas?: Entradas | null;
-  avisos: { habitacion: number; inicio: string; fin: string }[];
+  avisos: { id?: string; habitacion: number; inicio: string; fin: string; conFoto?: boolean }[];
+  /** Hora de entrada de lo que se ocupó ese día. Ausente si el servidor todavía no se actualizó. */
+  ocupaciones?: string[];
 }
 
 interface Foto {
@@ -60,6 +62,10 @@ const TURNOS = [
   { nombre: 'Turno Tarde', horario: '14:30 a 22:00 hs', incluye: (m: number) => m >= 870 && m < 1320 },
   { nombre: 'Turno Noche', horario: '22:00 a 07:00 hs', incluye: (m: number) => m >= 1320 || m < 420 },
 ];
+
+const turnoDe = (iso: string) => TURNOS.find((t) => t.incluye(minutoDelDia(iso)))!;
+/** Lo cobra el turno en que se van; mientras sigue en curso, el actual. */
+const turnoQueCobra = (e: Estadia) => turnoDe(e.fin ?? new Date().toISOString());
 
 const REFRESCO_MS = 60_000;
 const ZONA = 'America/Argentina/Buenos_Aires';
@@ -234,7 +240,8 @@ export const CamarasView: React.FC<CamarasViewProps> = ({
                     nombre={turno.nombre}
                     horario={turno.horario}
                     actual={selectedDate === todayDate && turno.incluye(minutoActual)}
-                    filas={dia.estadias.filter((e) => turno.incluye(minutoDelDia(e.inicio)))}
+                    filas={dia.estadias.filter((e) => turnoQueCobra(e) === turno)}
+                    ocupadas={(dia.ocupaciones ?? dia.estadias.map((e) => e.inicio)).filter((inicio) => turnoDe(inicio) === turno).length}
                     entradas={dia.entradas && {
                       pasos: dia.entradas.pasos.filter((p) => turno.incluye(minutoDelDia(p.momento))),
                       salidas: dia.entradas.salidas && dia.entradas.salidas.filter((p) => turno.incluye(minutoDelDia(p.momento))),
@@ -249,7 +256,13 @@ export const CamarasView: React.FC<CamarasViewProps> = ({
                     <p className="mt-2 text-stone-600 text-base">No se cuentan como turno.</p>
                     <ul className="mt-2 grid grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1 font-bold">
                       {dia.avisos.map((a) => (
-                        <li key={`${a.habitacion}-${a.inicio}`}>Hab. {dosCifras(a.habitacion)} · {hora(a.inicio)} hs</li>
+                        <li key={`${a.habitacion}-${a.inicio}`}>
+                          {a.conFoto ? (
+                            <button type="button" className="py-2 font-bold text-[#1D4ED8] underline" onClick={() => setFoto([fotoAviso(a)])}>
+                              Hab. {dosCifras(a.habitacion)} · {hora(a.inicio)} hs
+                            </button>
+                          ) : <span className="block py-2">Hab. {dosCifras(a.habitacion)} · {hora(a.inicio)} hs</span>}
+                        </li>
                       ))}
                     </ul>
                   </details>
@@ -270,12 +283,13 @@ interface TurnoPlanillaProps {
   horario: string;
   actual: boolean;
   filas: Estadia[];
+  ocupadas: number;
   entradas?: Entradas | null;
   rooms: RoomDTO[];
   onFoto: (fotos: Foto[]) => void;
 }
 
-const TurnoPlanilla: React.FC<TurnoPlanillaProps> = ({ nombre, horario, actual, filas, entradas, rooms, onFoto }) => {
+const TurnoPlanilla: React.FC<TurnoPlanillaProps> = ({ nombre, horario, actual, filas, ocupadas, entradas, rooms, onFoto }) => {
   const categoria = (e: Estadia) => rooms.find((r) => r.id === e.habitacion)?.categoria;
   const celda = 'py-5 px-5 border-r border-[#DDD5BE] align-middle';
   return (
@@ -291,7 +305,7 @@ const TurnoPlanilla: React.FC<TurnoPlanillaProps> = ({ nombre, horario, actual, 
           <span className={`font-black text-2xl lg:text-4xl ${actual ? 'text-[#60A5FA]' : 'text-[#1D4ED8]'}`}>{precio(suma(filas))}</span>
         </div>
       </div>
-      {entradas && <ControlEntrada entradas={entradas} ocupadas={filas.length} />}
+      {entradas && <ControlEntrada entradas={entradas} ocupadas={ocupadas} />}
       {filas.length === 0 ? (
         <p className="p-4 lg:p-8 text-center bg-[#FAF9F5] font-bold text-stone-600">Sin movimientos en este turno.</p>
       ) : (
@@ -325,6 +339,7 @@ const TurnoPlanilla: React.FC<TurnoPlanillaProps> = ({ nombre, horario, actual, 
                       <td className={`${celda} whitespace-nowrap`}>
                         <span className="font-black text-xl md:text-2xl">{hora(e.inicio)} hs</span>
                         {e.inicioIncierto && <span className="block text-stone-500 text-sm">aproximada</span>}
+                        {turnoDe(e.inicio).nombre !== nombre && <span className="block text-stone-500 text-sm">{turnoDe(e.inicio).nombre}</span>}
                       </td>
                       <td className={`${celda} whitespace-nowrap`}>
                         {e.fin ? (
@@ -418,6 +433,11 @@ const dosCifras = (n: number) => String(n).padStart(2, '0');
 const fotoDe = (e: Estadia, cual: CuandoFoto): Foto => ({
   url: `/api/estela/fotos/${e.id}/${cual}`,
   titulo: `Hab. ${dosCifras(e.habitacion)} · ${cual === 'inicio' ? `Entrada ${hora(e.inicio)}` : `Salida ${hora(e.fin ?? e.inicio)}`} hs`,
+});
+
+const fotoAviso = (a: RegistroDelDia['avisos'][number]): Foto => ({
+  url: `/api/estela/fotos/${a.id}/aviso`,
+  titulo: `Hab. ${dosCifras(a.habitacion)} · Persona ${hora(a.inicio)} hs`,
 });
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
