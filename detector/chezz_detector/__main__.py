@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import archivos, cocheras, config, fuentes, registro
+from . import archivos, cocheras, config, fuentes, muestras, registro
 from .almacen import Almacen
 from .config import Camara, Config, ErrorConfig
 from .estadias import Aviso, Estadia
@@ -101,7 +101,7 @@ def _guardar_imagenes(cfg: Config, camara: Camara, imagenes: Iterator[Imagen], d
 
 def _borrar_vencidas(cfg: Config) -> None:
     try:
-        if borradas := sum(archivos.borrar_vencidas(c, cfg.dias_retencion) for c in (cfg.imagenes, cfg.fotos)):
+        if borradas := sum(archivos.borrar_vencidas(c, cfg.dias_retencion) for c in (cfg.imagenes, cfg.fotos, cfg.muestras)):
             log.info("%d imágenes vencidas borradas", borradas)
     except OSError as error:
         log.error("No se pudieron borrar las imágenes vencidas: %s", error)
@@ -255,6 +255,18 @@ def _describir(cambio: Estadia | Aviso) -> str:
     return texto
 
 
+def _iniciar_muestras(cfg: Config) -> datetime:
+    ahora = datetime.now(timezone.utc)
+    try:
+        hasta = muestras.iniciar(cfg.muestras, ahora)
+    except OSError as error:  # es un extra: no debe impedir que arranque
+        log.error("No se guardan fotos para aprender: %s", error)
+        return ahora
+    if hasta > ahora:
+        log.info("Guardando fotos para aprender hasta el %s", f"{hasta.astimezone():%d/%m %H:%M}")
+    return hasta
+
+
 def vigilar(cfg: Config, camaras: list[Camara], video: Path | None, inicio: datetime | None) -> int:
     """Registra estadías en la base local. Con un video usa una base temporal y no guarda nada."""
     from .entrada import INTERVALO_SEGUNDOS, Contador, Paso, cargar_recorridos
@@ -284,7 +296,8 @@ def vigilar(cfg: Config, camaras: list[Camara], video: Path | None, inicio: date
         almacen = Almacen(base)
         try:
             vigilante = Vigilante(camara.id, marcadas, Analizador(marcadas, detector), almacen, cfg.tiempos,
-                                  fotos, tablero, Vigia(cfg.vistas / f"{camara.id}.npz", marcadas) if tablero else None)
+                                  fotos, tablero, Vigia(cfg.vistas / f"{camara.id}.npz", marcadas) if tablero else None,
+                                  muestras.Muestrario(cfg.muestras, marcadas, muestras_hasta) if tablero else None)
             vistos: set[str] = set()
             for imagen in imagenes:
                 for cambio in vigilante.procesar(imagen):
@@ -331,6 +344,7 @@ def vigilar(cfg: Config, camaras: list[Camara], video: Path | None, inicio: date
     base = cfg.datos / "detector.db"
     tablero = Tablero({c.id: tuple(todas.get(c.id, ())) for c in camaras})
     with archivos.uso_exclusivo(cfg.datos / "vigilar.lock"):
+        muestras_hasta = _iniciar_muestras(cfg)
         Almacen(base).cerrar()  # la crea una sola vez: si los hilos la crean juntos, se bloquean
         envio = None
         if sistema:

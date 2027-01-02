@@ -15,6 +15,7 @@ from .cocheras import Poligono
 from .estadias import Aviso, Estadia, Seguidor, Tiempos
 from .estado import Analizador, Estado, Lectura
 from .fuentes import Imagen
+from .muestras import Muestrario
 from .posicion import Vigia
 from .sincronizador import Tablero
 
@@ -33,7 +34,8 @@ def foto_cochera(pixeles: np.ndarray, puntos: Poligono) -> np.ndarray:
 class Vigilante:
     def __init__(self, camara_id: str, marcadas: dict[int, Poligono], analizador: Analizador,
                  almacen: Almacen, tiempos: Tiempos, fotos: Path | None,
-                 tablero: Tablero | None = None, vigia: Vigia | None = None):
+                 tablero: Tablero | None = None, vigia: Vigia | None = None,
+                 muestrario: Muestrario | None = None):
         self._camara = camara_id
         self._marcadas = marcadas
         self._analizador = analizador
@@ -41,6 +43,7 @@ class Vigilante:
         self._fotos = fotos
         self._tablero = tablero or Tablero({})
         self._vigia = vigia
+        self._muestrario = muestrario
         self._seguidores = {h: Seguidor(h, tiempos, almacen.abierta(h)) for h in marcadas}
         self._foto_cambio: dict[int, np.ndarray] = {}
         self._sin_guardar: dict[str, Estadia | Aviso] = {}
@@ -53,6 +56,9 @@ class Vigilante:
             if not self._vigia.confiable:  # las marcas no coinciden: no se abre ni se cierra nada
                 lecturas = {h: replace(lectura, estado=Estado.DESCONOCIDO, motivo="la cámara se movió", vehiculo=None)
                             for h, lectura in lecturas.items()}
+        # Con la cámara corrida, el recorte no muestra la cochera que dice.
+        if self._muestrario and (not self._vigia or self._vigia.confiable):
+            self._muestrario.mirar(imagen, lecturas)
         with self._tablero.candado:
             self._tablero.anotar_imagen(self._camara, imagen.momento)
             if self._vigia:

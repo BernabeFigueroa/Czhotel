@@ -173,6 +173,10 @@ Para publicar una versión: `bash detector/instalador/publicar.sh <carpeta con l
 
 Con las cocheras marcadas, lo que queda afuera se guarda en negro. Antes de
 marcarlas, y en las imágenes de `probar`, se guarda la imagen completa.
+Durante los primeros 7 días `vigilar` guarda además recortes de cada cochera en
+`muestras/`: cada 20 minutos, al cambiar y cuando duda. Sirven para enseñarle cómo se
+ve cada una. No se envían. Para otra semana, borrar `muestras/desde.txt` y reiniciar.
+
 Las imágenes de más de 15 días se borran mientras `capturar` o `vigilar` están en uso.
 
 ## Tests
