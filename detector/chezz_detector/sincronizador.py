@@ -45,6 +45,7 @@ class Tablero:
     imagen_desde: dict[str, datetime] = field(default_factory=dict)  # sin cortes
     # Por habitación: hora de la última lectura segura y desde cuándo está ocupada.
     estados: dict[int, tuple[datetime, datetime | None]] = field(default_factory=dict)
+    posiciones: dict[str, tuple[str, datetime]] = field(default_factory=dict)  # solo cámaras movidas o distintas
     candado: threading.RLock = field(default_factory=threading.RLock)
     cambio: threading.Event = field(default_factory=threading.Event)
 
@@ -58,6 +59,13 @@ class Tablero:
         anterior = self.estados.get(habitacion)
         self.estados[habitacion] = (visto, desde)
         if anterior is None or anterior[1] != desde:
+            self.cambio.set()
+
+    def anotar_posicion(self, camara: str, posicion: str, desde: datetime | None) -> None:
+        anterior = self.posiciones.pop(camara, None)
+        if desde:
+            self.posiciones[camara] = (posicion, desde)
+        if self.posiciones.get(camara) != anterior:
             self.cambio.set()
 
     def olvidar(self, habitacion: int) -> None:
@@ -108,6 +116,10 @@ class Sistema:
 
 def _iso(momento: datetime | None) -> str | None:
     return momento.isoformat() if momento else None
+
+
+def _posicion(dato: tuple[str, datetime] | None) -> dict | None:
+    return {"estado": dato[0], "desde": dato[1].isoformat()} if dato else None
 
 
 def _estadia(f: dict) -> dict:
@@ -203,7 +215,8 @@ class Sincronizador:
                 for h, (visto, desde) in self._tablero.estados.items() if abs(ahora - visto) <= RECIENTE]
             camaras = [{"id": c, "habitaciones": list(h),
                         "ultimaImagen": _iso(self._tablero.ultima_imagen.get(c)),
-                        "imagenDesde": _iso(self._tablero.imagen_desde.get(c))}
+                        "imagenDesde": _iso(self._tablero.imagen_desde.get(c)),
+                        "posicion": _posicion(self._tablero.posiciones.get(c))}
                        for c, h in self._tablero.camaras.items()]
         self._enviar({"enviado": ahora.isoformat(), "camaras": camaras, "estados": estados,
                       "estadias": [_estadia(f) for f in estadias], "avisos": [_aviso(f) for f in avisos]})

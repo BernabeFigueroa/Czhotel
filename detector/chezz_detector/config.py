@@ -55,6 +55,10 @@ class Config:
         return self.datos / "imagenes"
 
     @property
+    def vistas(self) -> Path:
+        return self.datos / "vistas"
+
+    @property
     def fotos(self) -> Path:
         return self.datos / "fotos"
 

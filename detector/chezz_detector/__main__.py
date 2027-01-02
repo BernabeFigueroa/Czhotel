@@ -260,6 +260,7 @@ def vigilar(cfg: Config, camaras: list[Camara], video: Path | None, inicio: date
     from .entrada import INTERVALO_SEGUNDOS, Contador, Paso, cargar_recorridos
     from .estado import Analizador
     from .objetos import DetectorObjetos
+    from .posicion import Vigia
 
     todas = cocheras.cargar(cfg.archivo_cocheras)
     recorridos = cargar_recorridos(cfg.archivo_barreras)
@@ -283,7 +284,7 @@ def vigilar(cfg: Config, camaras: list[Camara], video: Path | None, inicio: date
         almacen = Almacen(base)
         try:
             vigilante = Vigilante(camara.id, marcadas, Analizador(marcadas, detector), almacen, cfg.tiempos,
-                                  fotos, tablero)
+                                  fotos, tablero, Vigia(cfg.vistas / f"{camara.id}.npz", marcadas) if tablero else None)
             vistos: set[str] = set()
             for imagen in imagenes:
                 for cambio in vigilante.procesar(imagen):
@@ -297,6 +298,7 @@ def vigilar(cfg: Config, camaras: list[Camara], video: Path | None, inicio: date
         almacen = Almacen(base)
         contador = Contador(camara.id, recorridos[camara.id], detector)
         sin_guardar: list[Paso] = []
+        vigia = Vigia(cfg.vistas / f"{camara.id}.npz", {}, recorridos[camara.id]) if tablero else None
         try:
             for imagen in imagenes:
                 pasos = contador.procesar(imagen)
@@ -309,9 +311,11 @@ def vigilar(cfg: Config, camaras: list[Camara], video: Path | None, inicio: date
                         del sin_guardar[0]
                 except sqlite3.Error as error:
                     log.error("%s: no se pudo guardar, se reintenta: %s", camara.nombre, error)
-                if tablero:
+                if tablero and vigia:
+                    vigia.revisar(imagen)
                     with tablero.candado:
                         tablero.anotar_imagen(camara.id, imagen.momento)
+                        tablero.anotar_posicion(camara.id, vigia.posicion.value, vigia.desde)
         finally:
             almacen.cerrar()
 

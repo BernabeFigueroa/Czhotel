@@ -97,6 +97,38 @@ class CortinaTest(unittest.TestCase):
             with self.subTest(tela):
                 self.assertAlmostEqual(self.medir(pixeles), 36 / 160, delta=0.05)
 
+    def test_cortina_baja_de_noche_sin_ningun_borde_marcado(self):
+        """La 15 (roja) y la 5 (gris) el 1/1 a las 22:55: tela lisa hasta el piso, apagándose de a poco."""
+        luz = np.linspace(125, 80, 160)[:, None, None]
+        for tela in ((0.55, 0.5, 1.0), (1.05, 1.0, 0.95)):
+            pixeles = np.full((200, 200, 3), 60, np.float32)
+            pixeles[20:180, 50:150] = luz * np.array(tela)
+            pixeles += np.random.default_rng(1).normal(0, 3, pixeles.shape)
+            with self.subTest(tela):
+                self.assertGreaterEqual(self.medir(np.clip(pixeles, 0, 255).astype(np.uint8)), 0.6)
+
+    def test_sombra_gradual_con_el_centro_mas_iluminado(self):
+        """La 11 el 1/1 a las 23:18: el farol aclara el medio de la cortina baja."""
+        y, x = np.mgrid[0:160, 0:100].astype(np.float32)
+        luz = 90 + 80 / (1 + np.exp(-(y - 36) / 3)) * (1 + 0.45 * (1 - 2 * np.abs(x - 50) / 50))
+        luz *= np.where(y > 36, 1 - (y - 36) / 300, 1)
+        pixeles = np.full((200, 200, 3), 60, np.float32)
+        pixeles[20:180, 50:150] = luz[..., None]
+        pixeles[173:180, 50:150] = 40
+        self.assertGreaterEqual(self.medir(np.clip(pixeles, 0, 255).astype(np.uint8)), 0.6)
+
+    def test_reflejo_del_farol_en_lo_alto_de_una_cortina_baja(self):
+        """La 10 el 1/1 a las 23:18: arriba de todo brilla el farol, y la línea que sigue es la del piso."""
+        pixeles = np.full((200, 200, 3), 60, np.uint8)
+        pixeles[20:180, 50:150] = np.linspace(120, 95, 160).astype(np.uint8)[:, None, None]
+        pixeles[20:25, 50:150] = 150
+        pixeles[173:180, 50:150] = 130
+        self.assertGreaterEqual(self.medir(pixeles), 0.9)
+
+    def test_con_agua_en_el_lente_no_inventa_una_cortina_baja(self):
+        pixeles = cv2.GaussianBlur(dibujar(0.2), (0, 0), 25).astype(np.float32) * 0.3 + 90
+        self.assertIsNone(self.medir(pixeles.astype(np.uint8)))
+
     def test_interior_iluminado_de_noche_sigue_siendo_cortina_alta(self):
         self.assertLess(self.medir(self.de_noche(1.0, tela_pareja=False)), 0.33)
 
@@ -180,6 +212,29 @@ class AnalizadorTest(unittest.TestCase):
         self.assertEqual(self.seguir(auto, 100), Estado.OCUPADA)
         self.assertEqual(self.seguir(self.con_auto(dibujar(0.2), luz=0.6), 100), Estado.OCUPADA)
         self.assertEqual(self.seguir(dibujar(0.2), 1), Estado.LIBRE)
+
+    def test_un_vehiculo_que_no_era_no_deja_ocupada_la_cochera_vacia(self):
+        """La 2 el 1/1: se creyó ver un auto y, como seguía igual de vacía, el turno no cerraba."""
+        vacia = dibujar(0.2)
+        self.seguir(vacia, 30, abierta=False)
+        self.seguir(vacia, 20, AUTO)
+        self.assertEqual(self.seguir(vacia, 10), Estado.LIBRE)
+
+    def test_moto_que_el_modelo_deja_de_ver_sigue_adentro(self):
+        vacia = dibujar(0.2)
+        moto = vacia.copy()
+        cv2.ellipse(moto, (85, 140), (22, 14), 0, 0, 360, (30, 30, 35), -1)
+        cv2.rectangle(moto, (80, 118), (92, 140), (160, 160, 170), -1)
+        self.seguir(vacia, 30, abierta=False)
+        self.seguir(moto, 4, AUTO)
+        self.assertEqual(self.seguir(moto, 100), Estado.OCUPADA)
+        self.assertEqual(self.seguir(vacia, 1), Estado.LIBRE)
+
+    def test_sin_saber_como_se_ve_vacia_confia_menos_tiempo(self):
+        auto = self.con_auto(dibujar(0.2))
+        self.seguir(auto, 4, AUTO)
+        self.assertEqual(self.seguir(auto, 24 * 19), Estado.OCUPADA)
+        self.assertEqual(self.seguir(auto, 24 * 2), Estado.LIBRE)
 
     def test_sin_estadia_abierta_o_despues_de_dos_horas_no_alcanza_con_verse_igual(self):
         auto = self.con_auto(dibujar(0.2))
