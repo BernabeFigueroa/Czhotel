@@ -24,6 +24,8 @@ interface EstadoCamara {
   estado: 'funciona' | 'sin_imagen' | 'sin_conexion';
   desde: string | null;
   llevaRegistroDe: number[];
+  /** Nulo si está en su lugar. Ausente si el servidor todavía no se actualizó. */
+  posicion?: { estado: 'movida' | 'distinta'; desde: string } | null;
 }
 
 interface Entradas {
@@ -109,7 +111,14 @@ function diaAnterior(fecha: string): string {
 }
 
 function textoCamara(c: EstadoCamara): string {
-  const desde = c.desde ? ` desde el ${formatoDia.format(new Date(c.desde))} a las ${hora(c.desde)}` : '';
+  const cuando = c.posicion?.desde ?? c.desde;
+  const desde = cuando ? ` desde el ${formatoDia.format(new Date(cuando))} a las ${hora(cuando)}` : '';
+  if (c.posicion) {
+    const nombre = c.habitaciones.length ? `las habitaciones ${c.habitaciones.join(', ')}` : `la ${c.id === 'SALIDA' ? 'salida' : 'entrada'}`;
+    if (c.posicion.estado === 'distinta') return `La cámara de ${nombre} se ve distinta${desde}. Puede estar tapada o movida: conviene mirarla.`;
+    const efecto = c.habitaciones.length ? 'Hasta que vuelva a su lugar no registra turnos nuevos.' : 'Mientras tanto puede contar mal los vehículos.';
+    return `La cámara de ${nombre} se movió${desde}. ${efecto}`;
+  }
   const problema = c.estado === 'sin_conexion' ? 'no manda datos' : 'no tiene imagen';
   if (c.habitaciones.length === 0) return `La cámara de la ${c.id === 'SALIDA' ? 'salida' : 'entrada'} ${problema}${desde}. Mientras tanto no cuenta vehículos.`;
   return `La cámara de las habitaciones ${c.habitaciones.join(', ')} ${problema}${desde}. Mientras tanto no registra turnos nuevos.`;
@@ -155,7 +164,7 @@ export const CamarasView: React.FC<CamarasViewProps> = ({
 
   // Datos de otra fecha: no mostrarlos mientras llegan los nuevos.
   const dia = datos?.fecha === selectedDate ? datos : null;
-  const conProblemas = datos?.camaras.filter((c) => c.estado !== 'funciona') ?? [];
+  const conProblemas = datos?.camaras.filter((c) => c.estado !== 'funciona' || c.posicion) ?? [];
   const ayer = diaAnterior(todayDate);
   const minutoActual = minutoDelDia(new Date().toISOString());
   const botonBarra = 'flex-1 lg:flex-none px-2 lg:px-4 py-2 font-black rounded-xl text-base lg:text-xl border-2 border-[#C9A227] text-[#F1ECE0] hover:bg-[#33302A]';
