@@ -28,6 +28,9 @@ MEMORIA = timedelta(seconds=20)
 VISTAS_MINIMAS = 2     # veces que debe verse un vehículo dentro de MEMORIA
 MEDIDAS_MINIMAS = 2
 SIN_RECONOCER = timedelta(hours=2)  # cuánto se confía en que "se ve igual" sin volver a reconocer el vehículo
+SIN_RECONOCER_A_CIEGAS = timedelta(minutes=20)  # lo mismo, si no se sabe cómo se ve esa cochera vacía
+VACIA_SEGURA = timedelta(minutes=1)  # cuánto debe verse vacía para recordarla así: un vehículo puede tardar en reconocerse
+VENTAJA = 0.04          # cuánto más se debe parecer a la escena con el vehículo que a la cochera vacía
 MARGEN_COSTADO = 0.06   # parte del ancho que se mira a los costados de las cocheras
 
 
@@ -87,6 +90,8 @@ class Analizador:
         self._detector = detector
         self._vistas: dict[int, deque[_Vista]] = {h: deque() for h in cocheras}
         self._con_vehiculo: dict[int, tuple[np.ndarray, datetime]] = {}  # escena y última vez reconocido
+        self._vacia: dict[int, np.ndarray] = {}  # cómo se vio vacía por última vez
+        self._vacia_desde: dict[int, datetime] = {}
         self._partes = _partir(cocheras)
         self._turno = 0
 
@@ -121,22 +126,36 @@ class Analizador:
 
     def _sigue_igual(self, habitacion: int, imagen: Imagen, lectura: Lectura, vista: _Vista, abierta: bool) -> Lectura:
         vacia = lectura.estado in (Estado.LIBRE, Estado.REVISAR)
+        confirmado = lectura.vehiculo and vista.vehiculo
         if vacia and not abierta:
             self._con_vehiculo.pop(habitacion, None)
-        confirmado = lectura.vehiculo and vista.vehiculo
-        conocida = self._con_vehiculo.get(habitacion)
-        if not confirmado and not (vacia and conocida and imagen.momento - conocida[1] <= SIN_RECONOCER):
+            if lectura.estado is not Estado.LIBRE or vista.vehiculo:
+                self._vacia_desde.pop(habitacion, None)
+            elif imagen.momento - self._vacia_desde.setdefault(habitacion, imagen.momento) >= VACIA_SEGURA:
+                self._vacia[habitacion] = self._escena(habitacion, imagen)
+                self._vacia_desde[habitacion] = imagen.momento  # se renueva una vez por minuto
             return lectura
-        actual = escena.rasgos(cortina.enderezar(imagen.pixeles, self._cocheras[habitacion]))
+        self._vacia_desde.pop(habitacion, None)
+        conocida = self._con_vehiculo.get(habitacion)
+        confianza = SIN_RECONOCER if habitacion in self._vacia else SIN_RECONOCER_A_CIEGAS
+        if not confirmado and not (vacia and conocida and imagen.momento - conocida[1] <= confianza):
+            return lectura
+        actual = self._escena(habitacion, imagen)
         if confirmado:
             self._con_vehiculo[habitacion] = actual, imagen.momento
             return lectura
         igual = escena.parecido(conocida[0], actual)
         if igual < escena.IGUAL:
             return lectura
+        # Si se ve igual que vacía, lo que se creyó un vehículo no lo era o ya se fue.
+        if habitacion in self._vacia and igual < escena.parecido(self._vacia[habitacion], actual) + VENTAJA:
+            return lectura
         if igual >= escena.CASI_IDENTICA:
             self._con_vehiculo[habitacion] = actual, conocida[1]
         return replace(lectura, estado=Estado.OCUPADA, motivo="el vehículo sigue en su lugar")
+
+    def _escena(self, habitacion: int, imagen: Imagen) -> np.ndarray:
+        return escena.rasgos(cortina.enderezar(imagen.pixeles, self._cocheras[habitacion]))
 
     @staticmethod
     def _resumir(vistas: deque[_Vista], nueva: _Vista) -> Lectura:

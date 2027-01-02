@@ -42,6 +42,15 @@ BORDE_COLOR = 13.0     # cambio de color del borde de una cortina roja; la luz d
 BORDE_COLOR_GRIS = 6.0  # lo mismo para una cortina gris, si además debajo todo es cálido
 TONO_GRIS, TONO_CALIDO = -1.0, -8.0  # azul menos rojo: la tela gris queda arriba del primero; la pared iluminada, debajo del segundo
 COLOR_DESDE, COLOR_HASTA = 22, 115  # filas donde se busca ese cambio
+ROJO_TELA = 4.0        # rojo menos azul que ya es tela roja, aunque la apague la luz de la noche
+ROJO_HASTA = 160       # filas: si la tela roja llega hasta acá, está baja
+LINEA_DEBIL = 0.15     # salto de luz, sobre la luz media: con menos que esto no hay un borde confiable
+LISA_TONO = 4.0        # cuánto cambia de color una tela gris de arriba abajo
+NITIDEZ_MINIMA = 0.10  # contraste de la cochera con sus postes; con agua en el lente, un interior también parece liso
+IMAGEN_MUERTA = 2.0    # variación de luz: con menos no es tela, es una imagen sin contenido
+LISA_BORDES = 0.03     # cuánto se marcan sus arrugas; un interior o un vehículo se marcan más
+SOMBRA_DIFUSA = 0.6    # parte del salto de luz que ocurre en 3 filas: una sombra es gradual y un borde, seco
+PISO_DESDE = 170       # filas: desde acá la línea es la del piso
 INTERIOR_CLARO = 0.89  # desde acá es un interior; entre las dos no se puede saber
 
 
@@ -72,14 +81,22 @@ def medir(pixeles: np.ndarray, poligono: Poligono) -> Cortina:
     borde_color = _borde_por_color(derecho)
     if borde_color is not None:
         return Cortina(borde_color / ALTO)
+    fin_rojo = _fin_de_tela_roja(derecho)
+    if fin_rojo >= ROJO_HASTA:
+        return Cortina(fin_rojo / ALTO)
     puntaje = np.minimum(_lineas(frente), SALTO_CLARO)
+    nitida = _nitidez(pixeles, poligono) >= NITIDEZ_MINIMA
+    if puntaje.max() < LINEA_DEBIL * frente.mean() and nitida and _es_tela_lisa(derecho, frente):
+        return Cortina(TELA_HASTA / ALTO)  # todo el frente es tela: está baja, aunque no se vea dónde termina
     if puntaje.max() < SALTO_MINIMO:
         return Cortina(None, "no se distingue el borde de la cortina")
     borde = _primera(puntaje, 0)
     if borde < DINTEL_HASTA and _es_pareja(frente, borde) and puntaje[borde + CERCANIA:].max() >= SALTO_MINIMO:
         borde = _primera(puntaje, borde + CERCANIA)  # era la sombra del dintel sobre la cortina baja
+    if borde < DINTEL_HASTA and nitida and _es_reflejo(derecho, frente, puntaje, borde):
+        return Cortina(_primera(puntaje, PISO_DESDE) / ALTO)
     while borde <= SOMBRA_HASTA:
-        tela = _hay_tela_debajo(frente, borde)
+        tela = _hay_tela_debajo(frente, borde, nitida)
         if tela is None:
             return Cortina(None, "no se sabe si es la cortina o la sombra del farol")
         if not tela:
@@ -97,12 +114,51 @@ def medir(pixeles: np.ndarray, poligono: Poligono) -> Cortina:
     return Cortina(borde / ALTO)
 
 
-def _borde_por_color(derecho: np.ndarray) -> int | None:
-    """Fila donde la tela deja paso a un interior de otro color. None si el color no alcanza para saberlo."""
+def _tonos(derecho: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Color sin la luz: azul menos rojo, y verde contra los otros dos."""
     tonos = cv2.GaussianBlur(derecho, (0, 0), 1.5).astype(np.float32) + 4
     azul, verde, rojo = cv2.split(tonos / tonos.sum(axis=2, keepdims=True) * 100)
-    tono = azul - rojo
-    cambio = np.maximum(_lineas(tono), _lineas(2 * verde - azul - rojo))[COLOR_DESDE:COLOR_HASTA]
+    return azul - rojo, 2 * verde - azul - rojo
+
+
+def _fin_de_tela_roja(derecho: np.ndarray) -> int:
+    """Hasta qué fila llega la tela roja. 0 si la cortina no es roja."""
+    rojo = -np.median(_tonos(derecho)[0][:, 10:-10], axis=1)
+    arriba = np.median(rojo[6:40])
+    if arriba < ROJO_TELA:
+        return 0
+    tramos = np.median(np.lib.stride_tricks.sliding_window_view(rojo[40:], 6), axis=1)
+    sin_color = tramos < arriba / 2
+    return 40 + int(np.argmax(sin_color)) if sin_color.any() else ALTO
+
+
+def _nitidez(pixeles: np.ndarray, poligono: Poligono) -> float:
+    alto, ancho = pixeles.shape[:2]
+    puntos = a_pixeles(poligono, ancho, alto)
+    (x1, y1), (x2, y2) = puntos.min(axis=0), puntos.max(axis=0)
+    mx, my = round((x2 - x1) * 0.12), round((y2 - y1) * 0.12)
+    zona = pixeles[max(0, y1 - my):y2 + my, max(0, x1 - mx):x2 + mx]
+    gris = cv2.GaussianBlur(cv2.cvtColor(zona, cv2.COLOR_BGR2GRAY).astype(np.float32), (0, 0), 1)
+    bordes = np.hypot(cv2.Sobel(gris, cv2.CV_32F, 1, 0), cv2.Sobel(gris, cv2.CV_32F, 0, 1)) / 8
+    return float(np.percentile(bordes, 98) / gris.mean())
+
+
+def _es_tela_lisa(derecho: np.ndarray, frente: np.ndarray) -> bool:
+    if frente.std() < IMAGEN_MUERTA:
+        return False
+    for tono in _tonos(derecho):
+        tramos = [np.median(tono[fila:fila + 12, 10:-10]) for fila in range(8, 150, 12)]
+        if np.ptp(tramos) > LISA_TONO:
+            return False
+    suave = cv2.GaussianBlur(frente, (0, 0), 1.5)
+    bordes = np.hypot(cv2.Sobel(suave, cv2.CV_32F, 1, 0), cv2.Sobel(suave, cv2.CV_32F, 0, 1)) / 8
+    return bool(np.percentile((bordes / cv2.GaussianBlur(suave, (0, 0), 15))[60:150, 12:-12], 97) <= LISA_BORDES)
+
+
+def _borde_por_color(derecho: np.ndarray) -> int | None:
+    """Fila donde la tela deja paso a un interior de otro color. None si el color no alcanza para saberlo."""
+    tono, verde = _tonos(derecho)
+    cambio = np.maximum(_lineas(tono), _lineas(verde))[COLOR_DESDE:COLOR_HASTA]
     borde = COLOR_DESDE + int(np.argmax(cambio))
     if cambio.max() >= BORDE_COLOR:
         return borde
@@ -141,18 +197,41 @@ def _primera(puntaje: np.ndarray, desde: int) -> int:
     return desde + primera + int(np.argmax(resto[primera:primera + CERCANIA]))
 
 
-def _hay_tela_debajo(frente: np.ndarray, borde: int) -> bool | None:
+def _hay_tela_debajo(frente: np.ndarray, borde: int, nitida: bool) -> bool | None:
     """True si la línea es la sombra del farol sobre la tela. None si no se puede saber."""
     centro = frente[:, 10:-10]
     arriba, debajo = centro[max(borde - 22, 0):max(borde - 5, 1)], centro[borde + 6:borde + 22]
     if np.median(debajo) <= np.median(arriba):
         return False
+    queda = np.median(centro[100:TELA_HASTA]) / np.median(debajo)
+    if nitida and queda < INTERIOR_CLARO and _filo(frente, borde) <= SOMBRA_DIFUSA:
+        return True
     zona = centro[borde + 10:100]
     costados = np.percentile(np.median(zona, axis=0), [10, 90])
     if (costados[1] - costados[0]) / np.median(zona) > TELA_DESPAREJA:
         return False
-    queda = np.median(centro[100:TELA_HASTA]) / np.median(debajo)
     return True if queda <= TELA_APAGADA else False if queda >= INTERIOR_CLARO else None
+
+
+def _filo(frente: np.ndarray, borde: int) -> float:
+    """Qué tan seco es el cambio de luz: cerca de 1 es un borde; una sombra se reparte en muchas filas."""
+    filos = []
+    for franja in np.array_split(frente[:, 8:-8], FRANJAS, axis=1):
+        luz = np.median(franja, axis=1)
+        filas = range(max(borde - ALTO // 8, 7), min(borde + ALTO // 8, ALTO - 7))  # el borde puede estar inclinado
+        saltos = [luz[i:i + 7].mean() - luz[i - 7:i].mean() for i in filas]
+        mejor = int(np.argmax(np.abs(saltos)))
+        fila = filas[mejor]
+        filos.append(abs(luz[fila + 1] - luz[fila - 2]) / (abs(saltos[mejor]) + 1))
+    return float(np.median(filos))
+
+
+def _es_reflejo(derecho: np.ndarray, frente: np.ndarray, puntaje: np.ndarray, borde: int) -> bool:
+    """True si lo de arriba es el brillo del farol sobre una cortina baja: hasta el piso no hay otra línea."""
+    centro = frente[:, 10:-10]
+    return bool(np.median(centro[:max(borde - 2, 1)]) > np.median(centro[borde + 6:borde + 22])
+                and puntaje[borde + CERCANIA:PISO_DESDE].max() < SALTO_MINIMO <= puntaje[PISO_DESDE:].max()
+                and _es_tela_lisa(derecho, frente))
 
 
 def _lineas(frente: np.ndarray) -> np.ndarray:

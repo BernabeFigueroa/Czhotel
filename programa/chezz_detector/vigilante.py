@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -12,8 +13,9 @@ from . import archivos, cocheras
 from .almacen import Almacen
 from .cocheras import Poligono
 from .estadias import Aviso, Estadia, Seguidor, Tiempos
-from .estado import Analizador, Lectura
+from .estado import Analizador, Estado, Lectura
 from .fuentes import Imagen
+from .posicion import Vigia
 from .sincronizador import Tablero
 
 log = logging.getLogger(__name__)
@@ -31,13 +33,14 @@ def foto_cochera(pixeles: np.ndarray, puntos: Poligono) -> np.ndarray:
 class Vigilante:
     def __init__(self, camara_id: str, marcadas: dict[int, Poligono], analizador: Analizador,
                  almacen: Almacen, tiempos: Tiempos, fotos: Path | None,
-                 tablero: Tablero | None = None):
+                 tablero: Tablero | None = None, vigia: Vigia | None = None):
         self._camara = camara_id
         self._marcadas = marcadas
         self._analizador = analizador
         self._almacen = almacen
         self._fotos = fotos
         self._tablero = tablero or Tablero({})
+        self._vigia = vigia
         self._seguidores = {h: Seguidor(h, tiempos, almacen.abierta(h)) for h in marcadas}
         self._foto_cambio: dict[int, np.ndarray] = {}
         self._sin_guardar: dict[str, Estadia | Aviso] = {}
@@ -45,8 +48,15 @@ class Vigilante:
 
     def procesar(self, imagen: Imagen) -> list[Estadia | Aviso]:
         lecturas = self._analizador.procesar(imagen, {h for h, s in self._seguidores.items() if s.abierta})
+        if self._vigia:
+            self._vigia.revisar(imagen)
+            if not self._vigia.confiable:  # las marcas no coinciden: no se abre ni se cierra nada
+                lecturas = {h: replace(lectura, estado=Estado.DESCONOCIDO, motivo="la cámara se movió", vehiculo=None)
+                            for h, lectura in lecturas.items()}
         with self._tablero.candado:
             self._tablero.anotar_imagen(self._camara, imagen.momento)
+            if self._vigia:
+                self._tablero.anotar_posicion(self._camara, self._vigia.posicion.value, self._vigia.desde)
             return self._registrar(imagen, lecturas)
 
     def _registrar(self, imagen: Imagen, lecturas: dict[int, Lectura]) -> list[Estadia | Aviso]:
